@@ -1,32 +1,48 @@
 schema: spec-driven
 
-# Project context (optional)
-# Add only constraints that should guide OpenSpec artifacts and workflows.
-# Include constraints an agent cannot infer by reading the code.
-# Keep general project documentation and discoverable codebase facts out.
-# Example:
-#   context: |
-#     Designs and tasks must cover Windows, macOS, and Linux
-#     Write all artifacts in Spanish
+context: |
+  SpeakType is a single-owner macOS menu-bar dictation app. The owner builds it
+  from main and installs it on their own Mac; there is no other user and no
+  hosted service. The repository has no CI workflows, so the local gate is
+  `make test-unit` plus a Release build (the same gate `make release` runs).
 
-# Per-artifact rules (optional)
-# Add custom rules for specific artifacts.
-# Example:
-#   rules:
-#     proposal:
-#       - Keep proposals under 500 words
-#       - Always state what is out of scope
-#     tasks:
-#       - Break tasks into chunks of max 2 hours
+  The owner's real data lives on their Mac and agents cannot see it: dictation
+  history and statistics in `history.sqlite`, the pending-writes journal beside
+  it, kept recordings, downloaded models, and settings in UserDefaults
+  (`com.mggarofalo.speaktype`). A change that renames a UserDefaults key, moves
+  a file, or changes a stored format silently loses that data unless it
+  migrates it, so the proposal must say how existing data is carried over.
 
-# Per-operation guidance (optional)
-# Add advisory guidance for how apply and archive work should be conducted.
-# This is separate from artifact rules above.
-# Example:
-#   operations:
-#     apply:
-#       guidance:
-#         - Keep test summaries concise
-#     archive:
-#       guidance:
-#         - Summarize the archive outcome before finishing
+  Microphone capture, global hotkeys, auto-paste and media pausing depend on
+  macOS permissions (Microphone, Accessibility, Automation) and real hardware.
+  Unit tests cannot exercise them, so behaviour there is proven by a manual
+  check on the owner's Mac, listed as its own task.
+
+  Work may be tracked by a Plane issue in the SPEAKTYPE project. When it is,
+  name the OpenSpec change `speaktype-<n>-<slug>` to match the branch
+  `<type>/speaktype-<n>-<slug>`; otherwise name it `<slug>` and the branch
+  `<type>/<slug>`.
+
+  Branching, commits, releases, signing and the whisper.cpp traps are in
+  AGENTS.md; they are binding and not repeated here.
+
+rules:
+  proposal:
+    - Name the Plane issue (SPEAKTYPE-<n>) if there is one, and state what is out of scope.
+    - Say whether the change touches stored data (history database, journal, recordings, model files, UserDefaults keys) and how existing data is migrated or kept readable.
+    - Say which transcription engines it affects (whisper.cpp, WhisperKit, or both).
+  specs:
+    - Use a flat layout, `specs/<capability>/spec.md`, named for a durable behaviour (e.g. `dictation-hotkey`), never for a layer, PR or task.
+    - Name settings by their on-screen label and their UserDefaults key, and give exact defaults, limits and on-screen messages.
+  design:
+    - Name the type that owns each new piece (view, service, store) and whether it runs on the main actor.
+    - Say whether UI behaviour is covered by unit tests on extracted logic or by a manual check, since UI tests cannot drive the app here.
+  tasks:
+    - Put refactoring tasks (behaviour unchanged, tests still green) before tasks that change behaviour.
+    - Put tests in the same task as the behaviour they cover.
+    - When behaviour needs permissions, a microphone or another app, add a separate manual check task saying what to try on the owner's Mac.
+
+operations:
+  archive:
+    guidance:
+      - Archive on the change's branch as the last commit before merge, after every task is done, so code and specs land in one commit; main only accepts PRs, so archiving after merge would need a second PR.
