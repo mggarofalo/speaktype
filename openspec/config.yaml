@@ -18,17 +18,15 @@ context: |
   Unit tests cannot exercise them, so behaviour there is proven by a manual
   check on the owner's Mac, listed as its own task.
 
-  Work may be tracked by a Plane issue in the SPEAKTYPE project. When it is,
-  name the OpenSpec change `speaktype-<n>-<slug>` to match the branch
-  `<type>/speaktype-<n>-<slug>`; otherwise name it `<slug>` and the branch
-  `<type>/<slug>`.
+  Name each OpenSpec change `<slug>` and its branch `<type>/<slug>` so change,
+  branch and PR line up.
 
   Branching, commits, releases, signing and the whisper.cpp traps are in
   AGENTS.md; they are binding and not repeated here.
 
 rules:
   proposal:
-    - Name the Plane issue (SPEAKTYPE-<n>) if there is one, and state what is out of scope.
+    - State what is out of scope.
     - Say whether the change touches stored data (history database, journal, recordings, model files, UserDefaults keys) and how existing data is migrated or kept readable.
     - Say which transcription engines it affects (whisper.cpp, WhisperKit, or both).
   specs:

@@ -1,7 +1,5 @@
 # Proposal
 
-No Plane issue: this change sets up OpenSpec and records what the app already does.
-
 ## Why
 
 SpeakType has no written specification. Its behaviour lives only in the code, the tests and a few AGENTS.md notes. Future changes need a baseline to write delta specs against, and the owner needs one place that says what each feature does today.

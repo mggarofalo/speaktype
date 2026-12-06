@@ -106,8 +106,8 @@ The WhisperKit engine SHALL load the model with the audio encoder and text decod
 Settings → Transcription SHALL offer a "Custom Vocabulary" text box stored in `customVocabulary`, empty by default. Its terms SHALL be split on commas and newlines, trimmed, and empty terms dropped. When any terms remain, both engines SHALL bias decoding with the prompt ` Glossary: <terms joined by ", ">.` (with a leading space). A change SHALL apply from the next transcription.
 
 #### Scenario: Two terms
-- **WHEN** `customVocabulary` is "SpeakType,\n Plane "
-- **THEN** the prompt is " Glossary: SpeakType, Plane."
+- **WHEN** `customVocabulary` is "SpeakType,\n Whisper "
+- **THEN** the prompt is " Glossary: SpeakType, Whisper."
 
 #### Scenario: Blank vocabulary
 - **WHEN** `customVocabulary` holds only spaces and commas
