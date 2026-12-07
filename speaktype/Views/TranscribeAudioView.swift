@@ -10,10 +10,12 @@ struct TranscribeAudioView: View {
     @AppStorage("transcriptionLanguage") private var transcriptionLanguage: String = "auto"
     @State private var outcome: FileTranscriptionOutcome?
     @State private var isTranscribing = false
+    /// A dropped file is being copied; new input waits until it is handed off.
+    @State private var isImporting = false
     @State private var showFileImporter = false
     
     private var acceptsNewInput: Bool {
-        !isTranscribing && !audioRecorder.isRecording && !TranscriptionLifecycle.shared.isTerminating
+        !isTranscribing && !isImporting && !audioRecorder.isRecording && !TranscriptionLifecycle.shared.isTerminating
     }
 
     var body: some View {
@@ -91,7 +93,7 @@ struct TranscribeAudioView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
-                    } else if isTranscribing {
+                    } else if isTranscribing || isImporting {
                         VStack(spacing: 8) {
                             ProgressView()
                             Text("Transcribing...")
@@ -215,6 +217,7 @@ struct TranscribeAudioView: View {
                 || $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
         }) else { return }
         let fallbackName = provider.suggestedName ?? "the dropped file"
+        isImporting = true
         // The provider's URL is deleted when this callback returns, so the copy
         // has to happen inside it.
         provider.loadFileRepresentation(forTypeIdentifier: UTType.content.identifier) { url, error in
@@ -229,6 +232,7 @@ struct TranscribeAudioView: View {
                 result = .failure(error ?? CocoaError(.fileReadUnknown))
             }
             DispatchQueue.main.async {
+                isImporting = false
                 switch result {
                 case .success(let copy):
                     startTranscription(url: copy)
