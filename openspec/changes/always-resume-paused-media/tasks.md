@@ -2,11 +2,11 @@
 
 ## 1. Media pause bookkeeping
 
-- [ ] 1.1 `MediaPlaybackService`: track whether a recording is active, add to the paused list instead of replacing it, and resume players whose pause finished after the recording ended (`recordPaused(_:)`). Unit tests for a late pause, a second empty pause, and normal resume.
+- [x] 1.1 `MediaPlaybackService`: track whether a recording is active, add to the paused list instead of replacing it, and resume players whose pause finished after the recording ended (`recordPaused(_:)`). Unit tests for a late pause, a second empty pause, and normal resume.
 
 ## 2. Pause and resume with the recording
 
-- [ ] 2.1 `MiniRecorderView`: pause after a recording really starts and resume wherever it ends (hotkey stop, cancel, Escape, panel stop button, quit); remove pause and resume from `MiniRecorderWindowController`.
+- [x] 2.1 `MiniRecorderView`: pause after a recording really starts and resume wherever it ends (hotkey stop, cancel, Escape, panel stop button, quit); remove pause and resume from `MiniRecorderWindowController`.
 
 ## 3. Manual check
 

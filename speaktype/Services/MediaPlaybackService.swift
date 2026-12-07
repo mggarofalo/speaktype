@@ -44,8 +44,12 @@ class MediaPlaybackService {
         Player(appName: "Spotify", bundleID: "com.spotify.client"),
     ]
 
-    /// Players we paused for the current recording — only these are resumed.
+    /// Players we paused and have not resumed yet — only these are resumed.
     private(set) var pausedPlayers: [Player] = []
+
+    /// Between pauseForRecording() and resumeAfterRecording(). A pause that
+    /// finishes after the recording ended must resume what it paused itself.
+    private var isRecordingActive = false
 
     private var isEnabled: Bool {
         UserDefaults.standard.bool(forKey: "pauseMediaDuringRecording")
@@ -56,19 +60,37 @@ class MediaPlaybackService {
     /// the scripts return quickly.
     func pauseForRecording() {
         guard isEnabled else { return }
+        isRecordingActive = true
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let paused = self.pauseRunningPlayers()
-            DispatchQueue.main.async { self.pausedPlayers = paused }
+            DispatchQueue.main.async {
+                self.resumeInBackground(self.recordPaused(paused))
+            }
         }
     }
 
     /// Resume only the players this service paused.
     func resumeAfterRecording() {
-        let players = takePausedPlayers()
-        guard !players.isEmpty else { return }
+        isRecordingActive = false
+        resumeInBackground(takePausedPlayers())
+    }
 
+    /// Records the players a background pause stopped. While the recording is
+    /// still running they join the paused list (never replacing it, so an
+    /// earlier pause is not forgotten); if it has already ended, they are
+    /// returned so the caller resumes them at once.
+    func recordPaused(_ players: [Player]) -> [Player] {
+        guard isRecordingActive else { return players }
+        for player in players where !pausedPlayers.contains(player) {
+            pausedPlayers.append(player)
+        }
+        return []
+    }
+
+    private func resumeInBackground(_ players: [Player]) {
+        guard !players.isEmpty else { return }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             self.resumePlayers(players)
@@ -118,6 +140,11 @@ class MediaPlaybackService {
     /// in tests, bypassing the async hop in `pauseForRecording`.
     func setPausedPlayersForTesting(_ players: [Player]) {
         pausedPlayers = players
+    }
+
+    /// Mark a recording as running without the async pause hop.
+    func setRecordingActiveForTesting(_ active: Bool) {
+        isRecordingActive = active
     }
     #endif
 }
