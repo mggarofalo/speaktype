@@ -404,6 +404,13 @@ struct MiniRecorderView: View {
         }
     }
 
+    /// The recording has ended, however it ended: resume whatever media the
+    /// app paused for it.
+    private func endListening() {
+        isListening = false
+        MediaPlaybackService.shared.resumeAfterRecording()
+    }
+
     private func handleHotkeyTrigger() {
         if isListening {
             stopAndTranscribe()
@@ -424,7 +431,7 @@ struct MiniRecorderView: View {
 
         // Claim capture synchronously so a quit/stop notification cannot start
         // a second finalizer while cancellation awaits the writer.
-        isListening = false
+        endListening()
         isProcessing = true
         TranscriptionLifecycle.shared.perform {
             _ = await audioRecorder.stopRecording(discardOutput: true)
@@ -510,6 +517,8 @@ struct MiniRecorderView: View {
         debugLog("Starting recording...")
         audioRecorder.startRecording()
         isListening = true
+        // Pause only once a recording really starts (opt-in, #63).
+        MediaPlaybackService.shared.pauseForRecording()
     }
 
     private func stopAndTranscribe() {
@@ -524,7 +533,7 @@ struct MiniRecorderView: View {
         guard !selectedModel.isEmpty else {
             debugLog("No model selected - cannot transcribe")
             Task { @MainActor in
-                isListening = false
+                endListening()
                 isProcessing = false
                 statusMessage = "No AI model selected. Go to Settings → AI Models to download one."
 
@@ -535,7 +544,7 @@ struct MiniRecorderView: View {
             return
         }
 
-        isListening = false
+        endListening()
         isProcessing = true
         TranscriptionLifecycle.shared.perform {
             let url = await audioRecorder.stopRecording()
@@ -570,7 +579,7 @@ struct MiniRecorderView: View {
         cancelCommit = true
 
         if isListening {
-            isListening = false
+            endListening()
             isProcessing = true
             TranscriptionLifecycle.shared.perform {
                 let url = await audioRecorder.stopRecording()
