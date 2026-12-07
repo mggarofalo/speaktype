@@ -26,6 +26,10 @@ The device list SHALL refresh when a device is connected or disconnected. A chan
 - **WHEN** the preferred USB microphone is plugged in while a dictation is recording from the built-in microphone
 - **THEN** the dictation keeps recording from the built-in microphone to the end, and the next dictation uses the USB microphone
 
+#### Scenario: Same microphone unplugged and plugged back in
+- **WHEN** the USB microphone in use is unplugged and later plugged back in
+- **THEN** the next dictation builds a new capture session for it and records audio
+
 #### Scenario: User picks another microphone during a dictation
 - **WHEN** the user picks a different microphone in Settings → Audio while a dictation is recording
 - **THEN** the dictation keeps its audio to the end and the next dictation uses the picked microphone

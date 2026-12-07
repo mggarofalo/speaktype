@@ -102,6 +102,19 @@ final class AudioRecordingSessionRebuildTests: XCTestCase {
             sessionDeviceId: "usb", selectedDeviceId: "usb", isRecording: false))
     }
 
+    func testDisconnectOfSessionDeviceForgetsIt() {
+        // Same-ID reconnect then mismatches and rebuilds instead of reusing a dead input.
+        let after = AudioRecordingService.sessionDevice("usb", afterDisconnectOf: "usb")
+        XCTAssertNil(after)
+        XCTAssertTrue(AudioRecordingService.shouldRebuildSession(
+            sessionDeviceId: after, selectedDeviceId: "usb", isRecording: false))
+    }
+
+    func testDisconnectOfOtherDeviceKeepsSessionDevice() {
+        XCTAssertEqual(
+            AudioRecordingService.sessionDevice("usb", afterDisconnectOf: "airpods"), "usb")
+    }
+
     func testBuildsWhenNoSessionDeviceYet() {
         XCTAssertTrue(AudioRecordingService.shouldRebuildSession(
             sessionDeviceId: nil, selectedDeviceId: "usb", isRecording: false))
