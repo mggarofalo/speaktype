@@ -1,0 +1,46 @@
+schema: spec-driven
+
+context: |
+  SpeakType is a single-owner macOS menu-bar dictation app. The owner builds it
+  from main and installs it on their own Mac; there is no other user and no
+  hosted service. The repository has no CI workflows, so the local gate is
+  `make test-unit` plus a Release build (the same gate `make release` runs).
+
+  The owner's real data lives on their Mac and agents cannot see it: dictation
+  history and statistics in `history.sqlite`, the pending-writes journal beside
+  it, kept recordings, downloaded models, and settings in UserDefaults
+  (`com.mggarofalo.speaktype`). A change that renames a UserDefaults key, moves
+  a file, or changes a stored format silently loses that data unless it
+  migrates it, so the proposal must say how existing data is carried over.
+
+  Microphone capture, global hotkeys, auto-paste and media pausing depend on
+  macOS permissions (Microphone, Accessibility, Automation) and real hardware.
+  Unit tests cannot exercise them, so behaviour there is proven by a manual
+  check on the owner's Mac, listed as its own task.
+
+  Name each OpenSpec change `<slug>` and its branch `<type>/<slug>` so change,
+  branch and PR line up.
+
+  Branching, commits, releases, signing and the whisper.cpp traps are in
+  AGENTS.md; they are binding and not repeated here.
+
+rules:
+  proposal:
+    - State what is out of scope.
+    - Say whether the change touches stored data (history database, journal, recordings, model files, UserDefaults keys) and how existing data is migrated or kept readable.
+    - Say which transcription engines it affects (whisper.cpp, WhisperKit, or both).
+  specs:
+    - Use a flat layout, `specs/<capability>/spec.md`, named for a durable behaviour (e.g. `dictation-hotkey`), never for a layer, PR or task.
+    - Name settings by their on-screen label and their UserDefaults key, and give exact defaults, limits and on-screen messages.
+  design:
+    - Name the type that owns each new piece (view, service, store) and whether it runs on the main actor.
+    - Say whether UI behaviour is covered by unit tests on extracted logic or by a manual check, since UI tests cannot drive the app here.
+  tasks:
+    - Put refactoring tasks (behaviour unchanged, tests still green) before tasks that change behaviour.
+    - Put tests in the same task as the behaviour they cover.
+    - When behaviour needs permissions, a microphone or another app, add a separate manual check task saying what to try on the owner's Mac.
+
+operations:
+  archive:
+    guidance:
+      - Archive on the change's branch as the last commit before merge, after every task is done, so code and specs land in one commit; main only accepts PRs, so archiving after merge would need a second PR.
