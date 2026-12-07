@@ -263,11 +263,11 @@ struct MiniRecorderView: View {
                 }
             }
             localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                if event.keyCode == 53 {
-                    Task { @MainActor in self.handleEscape() }
-                    return nil  // swallow Escape
-                }
-                return event
+                // Consume Escape only when it acts on a dictation; otherwise
+                // History search, popovers and sheets need it.
+                guard event.keyCode == 53, self.isEscapeActionable else { return event }
+                Task { @MainActor in self.handleEscape() }
+                return nil
             }
         }
         .onDisappear {
