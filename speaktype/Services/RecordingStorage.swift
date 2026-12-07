@@ -24,8 +24,31 @@ nonisolated enum RecordingStorage {
     ) throws -> URL {
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let destination = directory.appendingPathComponent(
-            "imported-\(UUID().uuidString)-\(source.lastPathComponent)")
+            importedFileName(for: source.lastPathComponent))
         try fileManager.copyItem(at: source, to: destination)
+        // A file Locked in Finder copies as locked, and History could then
+        // never delete the copy along with its entry.
+        try? fileManager.setAttributes([.immutable: false], ofItemAtPath: destination.path)
         return destination
+    }
+
+    /// File names are limited to 255 bytes; the prefix uses 46 of them.
+    static let maxFileNameBytes = 255
+
+    /// `imported-<UUID>-<original name>`, shortening the original base name on
+    /// a character boundary (keeping its extension) when the whole name would
+    /// be too long for the file system.
+    static func importedFileName(for originalName: String, id: UUID = UUID()) -> String {
+        let prefix = "imported-\(id.uuidString)-"
+        let budget = maxFileNameBytes - prefix.utf8.count
+        guard originalName.utf8.count > budget else { return prefix + originalName }
+
+        let ext = (originalName as NSString).pathExtension
+        let suffix = ext.isEmpty || ext.utf8.count >= budget ? "" : "." + ext
+        var base = suffix.isEmpty ? originalName : (originalName as NSString).deletingPathExtension
+        while !base.isEmpty, base.utf8.count + suffix.utf8.count > budget {
+            base.removeLast()
+        }
+        return prefix + base + suffix
     }
 }

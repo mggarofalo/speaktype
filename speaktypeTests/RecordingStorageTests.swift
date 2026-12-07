@@ -58,6 +58,38 @@ final class RecordingStorageTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: source, encoding: .utf8), "original")
     }
 
+    func testLockedSourceGivesDeletableCopy() throws {
+        let source = try writeFile("A", "locked.m4a", "audio")
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: source.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: source.path) }
+
+        let copy = try RecordingStorage.importCopy(
+            of: source, into: root.appendingPathComponent("Recordings"))
+
+        XCTAssertNoThrow(try FileManager.default.removeItem(at: copy))
+    }
+
+    func testShortNameIsKeptWhole() {
+        let id = UUID()
+        XCTAssertEqual(RecordingStorage.importedFileName(for: "memo.m4a", id: id),
+                       "imported-\(id.uuidString)-memo.m4a")
+    }
+
+    func testLongNameIsShortenedToFitKeepingExtension() {
+        let longName = String(repeating: "語", count: 120) + ".m4a"  // 364 bytes
+        let name = RecordingStorage.importedFileName(for: longName)
+        XCTAssertLessThanOrEqual(name.utf8.count, RecordingStorage.maxFileNameBytes)
+        XCTAssertTrue(name.hasSuffix("語.m4a"))
+        XCTAssertTrue(name.hasPrefix("imported-"))
+    }
+
+    func testLongNameImports() throws {
+        let source = try writeFile("A", String(repeating: "a", count: 240) + ".wav", "audio")
+        let copy = try RecordingStorage.importCopy(
+            of: source, into: root.appendingPathComponent("Recordings"))
+        XCTAssertEqual(try String(contentsOf: copy, encoding: .utf8), "audio")
+    }
+
     func testMissingSourceThrows() {
         let missing = root.appendingPathComponent("nope.m4a")
         XCTAssertThrowsError(try RecordingStorage.importCopy(

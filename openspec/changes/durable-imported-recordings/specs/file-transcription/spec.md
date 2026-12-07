@@ -7,6 +7,24 @@ An imported copy SHALL be kept in the Recordings folder whether or not its trans
 - **WHEN** an imported file fails to transcribe
 - **THEN** its copy stays in the Recordings folder
 
+### Requirement: Imported copy names and flags
+A copy of a file Locked in Finder SHALL NOT be locked. When `imported-<UUID>-<original file name>` would exceed 255 bytes, the original base name SHALL be shortened to fit, keeping its extension.
+
+#### Scenario: Locked file
+- **WHEN** the user imports a file that is Locked in Finder and later deletes its history entry
+- **THEN** the copy is deleted with the entry
+
+#### Scenario: Very long name
+- **WHEN** the user imports a file whose name is 240 characters long
+- **THEN** the copy's name is shortened to 255 bytes, keeps its extension, and the file is transcribed
+
+### Requirement: Busy while a dropped file is copied
+While a dropped file is being copied, the screen SHALL show "Transcribing..." and SHALL ignore new files and "Start Recording".
+
+#### Scenario: Second drop during a slow copy
+- **WHEN** the user drops a large video and drops another file before the first has been copied
+- **THEN** the second file is ignored and the first is transcribed
+
 ## MODIFIED Requirements
 
 ### Requirement: Choosing a file
