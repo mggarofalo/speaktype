@@ -563,8 +563,22 @@ struct MiniRecorderView: View {
         }
     }
 
+    /// Escape acts on a dictation only while it records, transcribes or loads
+    /// its model. Outside those states Escape belongs to whatever window has it.
+    static func isEscapeActionable(
+        isListening: Bool, isProcessing: Bool, isWarmingUp: Bool, isModelLoading: Bool
+    ) -> Bool {
+        isListening || isProcessing || isWarmingUp || isModelLoading
+    }
+
+    private var isEscapeActionable: Bool {
+        Self.isEscapeActionable(
+            isListening: isListening, isProcessing: isProcessing,
+            isWarmingUp: isWarmingUp, isModelLoading: whisperService.isLoading)
+    }
+
     private func handleEscape() {
-        guard isListening || isProcessing || isWarmingUp || whisperService.isLoading else { return }
+        guard isEscapeActionable else { return }
 
         debugLog("Escape pressed - cancelling immediate commit")
         cancelCommit = true
