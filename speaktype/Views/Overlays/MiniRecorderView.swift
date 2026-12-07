@@ -565,16 +565,17 @@ struct MiniRecorderView: View {
 
     /// Escape acts on a dictation only while it records, transcribes or loads
     /// its model. Outside those states Escape belongs to whatever window has it.
+    /// A model load started elsewhere (Settings, History) is not a dictation:
+    /// a dictation's own load runs under `isProcessing` or `isWarmingUp`.
     static func isEscapeActionable(
-        isListening: Bool, isProcessing: Bool, isWarmingUp: Bool, isModelLoading: Bool
+        isListening: Bool, isProcessing: Bool, isWarmingUp: Bool
     ) -> Bool {
-        isListening || isProcessing || isWarmingUp || isModelLoading
+        isListening || isProcessing || isWarmingUp
     }
 
     private var isEscapeActionable: Bool {
         Self.isEscapeActionable(
-            isListening: isListening, isProcessing: isProcessing,
-            isWarmingUp: isWarmingUp, isModelLoading: whisperService.isLoading)
+            isListening: isListening, isProcessing: isProcessing, isWarmingUp: isWarmingUp)
     }
 
     private func handleEscape() {
@@ -599,7 +600,10 @@ struct MiniRecorderView: View {
                     // Let it process in the background and save to history, but don't commit to UI
                     await processRecording(url: url)
                 } else {
+                    // No usable recording: end the dictation so the next one can
+                    // start and Escape stops being consumed.
                     await MainActor.run {
+                        isProcessing = false
                         onCancel?()
                     }
                 }
