@@ -155,7 +155,26 @@ class AudioRecordingService: NSObject, ObservableObject {
 
     @objc private func handleDeviceChange(_ notification: Notification) {
         print("Audio device change detected")
+        if notification.name == AVCaptureDevice.wasDisconnectedNotification,
+            let device = notification.object as? AVCaptureDevice
+        {
+            let disconnectedId = device.uniqueID
+            DispatchQueue.main.async {
+                self.sessionDeviceId = Self.sessionDevice(
+                    self.sessionDeviceId, afterDisconnectOf: disconnectedId)
+            }
+        }
         fetchAvailableDevices()
+    }
+
+    /// A session's input stays bound to the device object that disconnected,
+    /// even when the same microphone (same ID) is plugged back in. Forgetting
+    /// the session's device makes the next rebuild check build a fresh one,
+    /// without stopping a recording that is still using the old session.
+    static func sessionDevice(_ sessionDeviceId: String?, afterDisconnectOf disconnectedId: String)
+        -> String?
+    {
+        sessionDeviceId == disconnectedId ? nil : sessionDeviceId
     }
 
     /// Virtual devices (e.g. Microsoft Teams Audio) are hidden from selection.
