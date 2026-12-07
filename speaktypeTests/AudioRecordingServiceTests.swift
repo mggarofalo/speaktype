@@ -32,24 +32,79 @@ final class AudioRecordingServiceTests: XCTestCase {
 
     // MARK: - selectedDeviceId persistence
 
-    func testSelectedDeviceIdPersistsToUserDefaults() {
+    private func withRestoredDeviceDefault(_ body: () -> Void) {
         let key = AudioRecordingService.selectedDeviceDefaultsKey
         let originalValue = UserDefaults.standard.string(forKey: key)
-        let originalSelection = service.selectedDeviceId
         defer {
-            // Restore the in-memory selection first (its didSet re-persists),
-            // then put the defaults key back exactly as we found it.
-            service.selectedDeviceId = originalSelection
             if let originalValue {
                 UserDefaults.standard.set(originalValue, forKey: key)
             } else {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
+        body()
+    }
 
-        service.selectedDeviceId = "test-device-id"
+    func testSelectDevicePersistsToUserDefaults() {
+        withRestoredDeviceDefault {
+            service.selectDevice("test-device-id")
 
-        XCTAssertEqual(UserDefaults.standard.string(forKey: key), "test-device-id")
+            XCTAssertEqual(
+                UserDefaults.standard.string(forKey: AudioRecordingService.selectedDeviceDefaultsKey),
+                "test-device-id")
+            XCTAssertEqual(service.selectedDeviceId, "test-device-id")
+            XCTAssertEqual(service.preferredDeviceId, "test-device-id")
+        }
+    }
+
+    func testFallbackKeepsPreferenceAndReturnsWhenItReconnects() {
+        withRestoredDeviceDefault {
+            let usb = AudioDevice(id: "usb", name: "USB Microphone")
+            let builtIn = AudioDevice(id: "built-in", name: "MacBook Pro Microphone")
+            service.selectDevice("usb")
+
+            service.applyDeviceList([builtIn])
+            XCTAssertEqual(service.selectedDeviceId, "built-in")
+            XCTAssertEqual(service.preferredDeviceId, "usb")
+            XCTAssertEqual(
+                UserDefaults.standard.string(forKey: AudioRecordingService.selectedDeviceDefaultsKey),
+                "usb")
+
+            service.applyDeviceList([builtIn, usb])
+            XCTAssertEqual(service.selectedDeviceId, "usb")
+        }
+    }
+
+    func testEmptyDeviceListKeepsSelection() {
+        withRestoredDeviceDefault {
+            service.selectDevice("usb")
+            service.applyDeviceList([])
+            XCTAssertEqual(service.selectedDeviceId, "usb")
+        }
+    }
+}
+
+// MARK: - Session rebuild decision (pure)
+
+final class AudioRecordingSessionRebuildTests: XCTestCase {
+    func testRebuildsForNewDeviceWhenIdle() {
+        XCTAssertTrue(AudioRecordingService.shouldRebuildSession(
+            sessionDeviceId: "usb", selectedDeviceId: "built-in", isRecording: false))
+    }
+
+    func testNeverRebuildsDuringARecording() {
+        XCTAssertFalse(AudioRecordingService.shouldRebuildSession(
+            sessionDeviceId: "usb", selectedDeviceId: "built-in", isRecording: true))
+    }
+
+    func testNoRebuildForSameDevice() {
+        XCTAssertFalse(AudioRecordingService.shouldRebuildSession(
+            sessionDeviceId: "usb", selectedDeviceId: "usb", isRecording: false))
+    }
+
+    func testBuildsWhenNoSessionDeviceYet() {
+        XCTAssertTrue(AudioRecordingService.shouldRebuildSession(
+            sessionDeviceId: nil, selectedDeviceId: "usb", isRecording: false))
     }
 }
 

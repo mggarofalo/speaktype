@@ -6,8 +6,8 @@
 
 ## 2. Keep the preference and the recording
 
-- [ ] 2.1 Split the stored preference (`preferredDeviceId`, changed only by `selectDevice(_:)`) from the device in use; fallback no longer persists, and the preferred device is used again when it reconnects. Settings → Audio uses `selectDevice(_:)`. Unit tests for persistence, fallback and return.
-- [ ] 2.2 Add `shouldRebuildSession(sessionDeviceId:selectedDeviceId:isRecording:)` and use it so a device change during a recording rebuilds the session at the next recording start, not mid-recording. Unit tests for the decision.
+- [x] 2.1 Split the stored preference (`preferredDeviceId`, changed only by `selectDevice(_:)`) from the device in use; fallback no longer persists, and the preferred device is used again when it reconnects. Settings → Audio uses `selectDevice(_:)`. Unit tests for persistence, fallback and return.
+- [x] 2.2 Add `shouldRebuildSession(sessionDeviceId:selectedDeviceId:isRecording:)` and use it so a device change during a recording rebuilds the session at the next recording start, not mid-recording. Unit tests for the decision.
 
 ## 3. Manual check
 

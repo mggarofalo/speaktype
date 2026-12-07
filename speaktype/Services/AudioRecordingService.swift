@@ -14,17 +14,30 @@ class AudioRecordingService: NSObject, ObservableObject {
     @Published var audioLevel: Float = 0.0
     @Published var audioFrequency: Float = 0.0  // Normalized 0...1 representation of pitch
     @Published var availableDevices: [AVCaptureDevice] = []
-    @Published var selectedDeviceId: String? {
+    /// The device in use: the user's preferred device when connected, otherwise
+    /// a fallback. Change the preference with `selectDevice(_:)`.
+    @Published private(set) var selectedDeviceId: String? {
         didSet {
-            setupSession()
-            // Persist so the selection survives app restarts.
-            if let selectedDeviceId {
-                UserDefaults.standard.set(selectedDeviceId, forKey: Self.selectedDeviceDefaultsKey)
+            // A running recording keeps its session; startRecording() rebuilds
+            // for the new device next time.
+            if Self.shouldRebuildSession(
+                sessionDeviceId: sessionDeviceId, selectedDeviceId: selectedDeviceId,
+                isRecording: isRecording)
+            {
+                setupSession()
             }
         }
     }
 
+    /// The microphone the user picked, stored under `selectedDeviceDefaultsKey`.
+    /// Falling back to another device never changes it, so the preferred device
+    /// is used again when it reconnects.
+    private(set) var preferredDeviceId: String?
+
     static let selectedDeviceDefaultsKey = "selectedAudioDeviceId"
+
+    /// The device the current capture session was built for.
+    private var sessionDeviceId: String?
 
     private var captureSession: AVCaptureSession?
     private var audioOutput: AVCaptureAudioDataOutput?
@@ -117,7 +130,8 @@ class AudioRecordingService: NSObject, ObservableObject {
         // Restore the persisted device before discovery completes; AVCaptureDevice(uniqueID:)
         // resolves it directly, and fetchAvailableDevices() falls back if it is gone.
         // (didSet does not fire during init, matching the previous lazy session setup.)
-        selectedDeviceId = UserDefaults.standard.string(forKey: Self.selectedDeviceDefaultsKey)
+        preferredDeviceId = UserDefaults.standard.string(forKey: Self.selectedDeviceDefaultsKey)
+        selectedDeviceId = preferredDeviceId
         fetchAvailableDevices()
         if selectedDeviceId == nil, let first = availableDevices.first {
             selectedDeviceId = first.uniqueID
@@ -175,20 +189,37 @@ class AudioRecordingService: NSObject, ObservableObject {
         }
     }
 
-    /// Updates the selection for the connected `devices`. Falls back to the
-    /// first device when nothing is selected or the selected (possibly
-    /// persisted) device is no longer connected. Only assigns on an actual
-    /// change so didSet does not fire redundantly.
+    /// Updates the device in use for the connected `devices`: the preferred
+    /// device when connected, otherwise the first one. The preference itself is
+    /// untouched. Only assigns on an actual change so didSet does not fire
+    /// redundantly; with no devices left the selection stays as it was.
     func applyDeviceList(_ devices: [AudioDevice]) {
-        let resolved = Self.resolveSelection(devices: devices, persistedId: selectedDeviceId)
+        let resolved = Self.resolveSelection(devices: devices, persistedId: preferredDeviceId)
         if let resolved, resolved != selectedDeviceId {
             selectedDeviceId = resolved
         }
     }
 
+    /// The user picked `deviceId` in Settings → Audio: store it as the
+    /// preference and use it.
+    func selectDevice(_ deviceId: String) {
+        preferredDeviceId = deviceId
+        UserDefaults.standard.set(deviceId, forKey: Self.selectedDeviceDefaultsKey)
+        selectedDeviceId = deviceId
+    }
+
+    /// Rebuilding stops the running capture session, so it must never happen
+    /// while a recording is using it.
+    static func shouldRebuildSession(
+        sessionDeviceId: String?, selectedDeviceId: String?, isRecording: Bool
+    ) -> Bool {
+        !isRecording && sessionDeviceId != selectedDeviceId
+    }
+
     func setupSession() {
         captureSession?.stopRunning()
         captureSession = AVCaptureSession()
+        sessionDeviceId = nil
 
         guard let deviceId = selectedDeviceId,
             let device = AVCaptureDevice(uniqueID: deviceId),
@@ -200,6 +231,7 @@ class AudioRecordingService: NSObject, ObservableObject {
 
         if captureSession?.canAddInput(input) == true {
             captureSession?.addInput(input)
+            sessionDeviceId = deviceId
         }
 
         audioOutput = AVCaptureAudioDataOutput()
@@ -230,7 +262,13 @@ class AudioRecordingService: NSObject, ObservableObject {
         requestPermission()
 
         guard !isRecording else { return }
-        if captureSession == nil { setupSession() }
+        if captureSession == nil
+            || Self.shouldRebuildSession(
+                sessionDeviceId: sessionDeviceId, selectedDeviceId: selectedDeviceId,
+                isRecording: false)
+        {
+            setupSession()
+        }
 
         // 1. Reset flags and stale writer state before any new samples arrive.
         isStopping = false
