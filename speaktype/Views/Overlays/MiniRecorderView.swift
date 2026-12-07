@@ -263,11 +263,11 @@ struct MiniRecorderView: View {
                 }
             }
             localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                if event.keyCode == 53 {
-                    Task { @MainActor in self.handleEscape() }
-                    return nil  // swallow Escape
-                }
-                return event
+                // Consume Escape only when it acts on a dictation; otherwise
+                // History search, popovers and sheets need it.
+                guard event.keyCode == 53, self.isEscapeActionable else { return event }
+                Task { @MainActor in self.handleEscape() }
+                return nil
             }
         }
         .onDisappear {
@@ -563,8 +563,23 @@ struct MiniRecorderView: View {
         }
     }
 
+    /// Escape acts on a dictation only while it records, transcribes or loads
+    /// its model. Outside those states Escape belongs to whatever window has it.
+    /// A model load started elsewhere (Settings, History) is not a dictation:
+    /// a dictation's own load runs under `isProcessing` or `isWarmingUp`.
+    static func isEscapeActionable(
+        isListening: Bool, isProcessing: Bool, isWarmingUp: Bool
+    ) -> Bool {
+        isListening || isProcessing || isWarmingUp
+    }
+
+    private var isEscapeActionable: Bool {
+        Self.isEscapeActionable(
+            isListening: isListening, isProcessing: isProcessing, isWarmingUp: isWarmingUp)
+    }
+
     private func handleEscape() {
-        guard isListening || isProcessing || isWarmingUp || whisperService.isLoading else { return }
+        guard isEscapeActionable else { return }
 
         debugLog("Escape pressed - cancelling immediate commit")
         cancelCommit = true
@@ -585,7 +600,10 @@ struct MiniRecorderView: View {
                     // Let it process in the background and save to history, but don't commit to UI
                     await processRecording(url: url)
                 } else {
+                    // No usable recording: end the dictation so the next one can
+                    // start and Escape stops being consumed.
                     await MainActor.run {
+                        isProcessing = false
                         onCancel?()
                     }
                 }
