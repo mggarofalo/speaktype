@@ -8,7 +8,7 @@ struct TranscribeAudioView: View {
     private var whisperService: WhisperService { WhisperService.shared }
     @AppStorage("selectedModelVariant") private var selectedModel: String = ""
     @AppStorage("transcriptionLanguage") private var transcriptionLanguage: String = "auto"
-    @State private var transcribedText: String = ""
+    @State private var outcome: FileTranscriptionOutcome?
     @State private var isTranscribing = false
     @State private var showFileImporter = false
     
@@ -115,7 +115,8 @@ struct TranscribeAudioView: View {
             .padding(.horizontal, 24)
             
             // Transcription Result
-            if !transcribedText.isEmpty {
+            switch outcome {
+            case .transcript(let transcribedText):
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Transcription")
                         .font(Typography.headlineSmall)
@@ -157,6 +158,16 @@ struct TranscribeAudioView: View {
                 }
                 .themedCard()
                 .padding(.horizontal, 24)
+            case .failure(let message):
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .font(Typography.bodyMedium)
+                    .foregroundStyle(Color.accentError)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .themedCard()
+                    .padding(.horizontal, 24)
+            case nil:
+                EmptyView()
             }
             
             Spacer()
@@ -176,7 +187,7 @@ struct TranscribeAudioView: View {
                     handleFileSelection(url: url)
                 }
             case .failure(let error):
-                print("File selection error: \(error.localizedDescription)")
+                outcome = .failure(error.localizedDescription)
             }
         }
 
@@ -184,59 +195,46 @@ struct TranscribeAudioView: View {
     
     private func handleFileSelection(url: URL) {
         guard acceptsNewInput else { return }
-        // Access security scoped resource if needed (for file picker)
+        // The picker grants security-scoped access only while we hold it, so
+        // copy into the app's own Recordings folder now and transcribe that.
         let didStartAccessing = url.startAccessingSecurityScopedResource()
-        
-        // Create a copy or use the URL directly.
-        // For simplicity in this context, we'll try to use it directly but ensure we stop accessing later if needed.
-        // However, since startTranscription is async, we might lose access.
-        // Better pattern: Copy to temp directory if possible, or keep access open during transcription.
-        // Given WhisperKit might need file access, let's copy to a temp location to be safe and avoid scope issues.
-        
+        defer { if didStartAccessing { url.stopAccessingSecurityScopedResource() } }
         do {
-            let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-            try? FileManager.default.removeItem(at: tempURL) // Clean up if exists
-            try FileManager.default.copyItem(at: url, to: tempURL)
-            
-            if didStartAccessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-            
-            startTranscription(url: tempURL)
+            let copy = try RecordingStorage.importCopy(
+                of: url, into: RecordingStorage.recordingsDirectory())
+            startTranscription(url: copy)
         } catch {
-            print("Error copying file: \(error)")
-            if didStartAccessing {
-                url.stopAccessingSecurityScopedResource()
-            }
-            // Fallback: try original URL if copy fails
-            startTranscription(url: url)
+            outcome = .importFailure(fileName: url.lastPathComponent, error: error)
         }
     }
     
     private func validateAndTranscribe(providers: [NSItemProvider]) {
         guard acceptsNewInput else { return }
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.audio.identifier) || 
-               provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
-                
-                provider.loadFileRepresentation(forTypeIdentifier: UTType.content.identifier) { url, error in
-                    if let url = url {
-                        // LoadFileRepresentation gives us a temporary URL that might not persist.
-                        // We should copy it immediately.
-                        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(url.lastPathComponent)
-                        do {
-                            try? FileManager.default.removeItem(at: tempURL)
-                            try FileManager.default.copyItem(at: url, to: tempURL)
-                            
-                            DispatchQueue.main.async {
-                                startTranscription(url: tempURL)
-                            }
-                        } catch {
-                            print("Error copying dropped file: \(error)")
-                        }
-                    }
+        guard let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.audio.identifier)
+                || $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
+        }) else { return }
+        let fallbackName = provider.suggestedName ?? "the dropped file"
+        // The provider's URL is deleted when this callback returns, so the copy
+        // has to happen inside it.
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.content.identifier) { url, error in
+            let result: Result<URL, Error>
+            let fileName = url?.lastPathComponent ?? fallbackName
+            if let url {
+                result = Result {
+                    try RecordingStorage.importCopy(
+                        of: url, into: RecordingStorage.recordingsDirectory())
                 }
-                return // Only handle the first valid file
+            } else {
+                result = .failure(error ?? CocoaError(.fileReadUnknown))
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let copy):
+                    startTranscription(url: copy)
+                case .failure(let error):
+                    outcome = .importFailure(fileName: fileName, error: error)
+                }
             }
         }
     }
@@ -256,6 +254,7 @@ struct TranscribeAudioView: View {
         // Recheck after an asynchronous drop callback: capture may have started.
         guard acceptsNewInput else { return }
         isTranscribing = true
+        outcome = nil
         TranscriptionLifecycle.shared.perform {
             defer { isTranscribing = false }
             await transcribeAndSave(url: url)
@@ -269,11 +268,15 @@ struct TranscribeAudioView: View {
             if !whisperService.isReadyToTranscribe(variant: variant) {
                 try await whisperService.loadModel(variant: variant)
             }
-            transcribedText = try await whisperService.transcribe(audioFile: url, language: transcriptionLanguage)
-            let duration = try await getAudioDuration(url: url)
-            HistoryService.shared.addItem(transcript: transcribedText, duration: duration, audioFileURL: url)
+            let raw = try await whisperService.transcribe(audioFile: url, language: transcriptionLanguage)
+            let result = FileTranscriptionOutcome.from(rawTranscript: raw)
+            if case .transcript(let text) = result {
+                let duration = try await getAudioDuration(url: url)
+                HistoryService.shared.addItem(transcript: text, duration: duration, audioFileURL: url)
+            }
+            outcome = result
         } catch {
-            transcribedText = "Error: \(error.localizedDescription)"
+            outcome = .failure(error.localizedDescription)
         }
     }
 
