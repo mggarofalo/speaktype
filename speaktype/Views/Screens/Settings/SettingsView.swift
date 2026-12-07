@@ -674,7 +674,7 @@ struct AudioSettingsTab: View {
                                     isSelected: audioRecorder.selectedDeviceId == device.uniqueID
                                 )
                                 .onTapGesture {
-                                    audioRecorder.selectedDeviceId = device.uniqueID
+                                    audioRecorder.selectDevice(device.uniqueID)
                                 }
                             }
                         }
