@@ -203,4 +203,39 @@ final class MediaPlaybackServiceTests: XCTestCase {
                       "A player that is no longer running is not resumed")
         XCTAssertEqual(runner.isRunningQueries, [musicBundleID])
     }
+
+    // MARK: - Paused-list bookkeeping
+
+    func testLatePauseIsAddedNotReplacedWhileRecording() {
+        let service = MediaPlaybackService(scriptRunner: MockScriptRunner(running: [], playerStates: [:]))
+        let spotify = player("Spotify", spotifyBundleID)
+        service.setRecordingActiveForTesting(true)
+
+        XCTAssertEqual(service.recordPaused([spotify]), [])
+        // A second start request that found nothing playing must not erase Spotify.
+        XCTAssertEqual(service.recordPaused([]), [])
+
+        XCTAssertEqual(service.pausedPlayers, [spotify])
+    }
+
+    func testPauseFinishingAfterRecordingEndedIsReturnedForImmediateResume() {
+        let service = MediaPlaybackService(scriptRunner: MockScriptRunner(running: [], playerStates: [:]))
+        let spotify = player("Spotify", spotifyBundleID)
+        service.setRecordingActiveForTesting(true)
+        service.resumeAfterRecording()  // the short hold ended before the pause finished
+
+        XCTAssertEqual(service.recordPaused([spotify]), [spotify])
+        XCTAssertTrue(service.pausedPlayers.isEmpty)
+    }
+
+    func testRecordPausedDoesNotDuplicatePlayers() {
+        let service = MediaPlaybackService(scriptRunner: MockScriptRunner(running: [], playerStates: [:]))
+        let music = player("Music", musicBundleID)
+        service.setRecordingActiveForTesting(true)
+
+        _ = service.recordPaused([music])
+        _ = service.recordPaused([music])
+
+        XCTAssertEqual(service.pausedPlayers, [music])
+    }
 }
