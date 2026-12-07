@@ -2,7 +2,7 @@
 
 ## 1. Refactor (behaviour unchanged)
 
-- [ ] 1.1 Extract `MiniRecorderView.isEscapeActionable(...)` and use it in `handleEscape()`; unit tests for the predicate.
+- [x] 1.1 Extract `MiniRecorderView.isEscapeActionable(...)` and use it in `handleEscape()`; unit tests for the predicate.
 
 ## 2. Consume Escape only during a dictation
 
