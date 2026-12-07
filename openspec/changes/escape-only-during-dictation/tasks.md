@@ -6,7 +6,7 @@
 
 ## 2. Consume Escape only during a dictation
 
-- [ ] 2.1 The local key monitor consumes Escape only when `isEscapeActionable` is true and passes it on otherwise.
+- [x] 2.1 The local key monitor consumes Escape only when `isEscapeActionable` is true and passes it on otherwise.
 
 ## 3. Manual check
 
