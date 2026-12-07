@@ -2,7 +2,7 @@
 
 ## 1. Refactor (behaviour unchanged)
 
-- [ ] 1.1 Extract `applyDeviceList(_:)` from `fetchAvailableDevices()` so the selection update can be unit-tested; tests stay green.
+- [x] 1.1 Extract `applyDeviceList(_:)` from `fetchAvailableDevices()` so the selection update can be unit-tested; tests stay green.
 
 ## 2. Keep the preference and the recording
 

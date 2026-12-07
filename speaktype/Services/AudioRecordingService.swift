@@ -169,20 +169,20 @@ class AudioRecordingService: NSObject, ObservableObject {
             self.availableDevices = discoverySession.devices.filter { device in
                 Self.isSelectableDevice(named: device.localizedName)
             }
-            // Fall back to the first device when nothing is selected or the
-            // selected (possibly persisted) device is no longer connected.
-            // Only assign on an actual change so didSet (session rebuild +
-            // persistence) does not fire redundantly — matching the previous
-            // "assign only when unavailable" behavior.
-            let resolved = Self.resolveSelection(
-                devices: self.availableDevices.map {
-                    AudioDevice(id: $0.uniqueID, name: $0.localizedName)
-                },
-                persistedId: self.selectedDeviceId
-            )
-            if let resolved, resolved != self.selectedDeviceId {
-                self.selectedDeviceId = resolved
-            }
+            self.applyDeviceList(self.availableDevices.map {
+                AudioDevice(id: $0.uniqueID, name: $0.localizedName)
+            })
+        }
+    }
+
+    /// Updates the selection for the connected `devices`. Falls back to the
+    /// first device when nothing is selected or the selected (possibly
+    /// persisted) device is no longer connected. Only assigns on an actual
+    /// change so didSet does not fire redundantly.
+    func applyDeviceList(_ devices: [AudioDevice]) {
+        let resolved = Self.resolveSelection(devices: devices, persistedId: selectedDeviceId)
+        if let resolved, resolved != selectedDeviceId {
+            selectedDeviceId = resolved
         }
     }
 
