@@ -342,6 +342,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return isApplicationActive && characters?.lowercased() == "q" && shortcutModifiers == .command
     }
 
+    /// Whether a key press made while the hotkey is held cancels the recording.
+    /// Combo-cancel exists for modifier-only hotkeys (#43): the user pressed
+    /// e.g. ⌘C while their ⌘ hotkey was recording. A chord hotkey already
+    /// includes a non-modifier key, so this heuristic does not apply.
+    static func shouldCancelForKeyPress(
+        keyCode: UInt16, modifiers: NSEvent.ModifierFlags, hotkey: HotkeyOption, isHoldMode: Bool
+    ) -> Bool {
+        guard hotkey != .chord, isHoldMode else { return false }
+        guard !modifiers.intersection(.deviceIndependentFlagsMask).isEmpty else { return false }
+        guard keyCode != hotkey.keyCode else { return false }
+        // Ignore the synthetic F19 posted by suppressEmojiPicker() — it carries the
+        // held Fn flag and would otherwise cancel the recording immediately.
+        return keyCode != emojiSuppressionKeyCode
+    }
+
     private func handleModifierComboEvent(_ event: NSEvent) {
         guard isHotkeyPressed else { return }
         guard !Self.preservesRecordingForQuit(
@@ -349,16 +364,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             modifiers: event.modifierFlags,
             isApplicationActive: NSApp.isActive
         ) else { return }
-        // Combo-cancel exists for modifier-only hotkeys (#43): the user pressed
-        // e.g. ⌘C while their ⌘ hotkey was recording. A chord hotkey already
-        // includes a non-modifier key, so this heuristic does not apply.
-        guard getSelectedHotkey() != .chord else { return }
-        guard UserDefaults.standard.integer(forKey: "recordingMode") == 0 else { return }
-        guard !event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else { return }
-        guard event.keyCode != getSelectedHotkey().keyCode else { return }
-        // Ignore the synthetic F19 posted by suppressEmojiPicker() — it carries the
-        // held Fn flag and would otherwise cancel the recording immediately.
-        guard event.keyCode != Self.emojiSuppressionKeyCode else { return }
+        guard Self.shouldCancelForKeyPress(
+            keyCode: event.keyCode,
+            modifiers: event.modifierFlags,
+            hotkey: getSelectedHotkey(),
+            isHoldMode: UserDefaults.standard.integer(forKey: "recordingMode") == 0
+        ) else { return }
 
         isHotkeyPressed = false
         miniRecorderController?.cancelRecording()
