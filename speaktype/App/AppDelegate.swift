@@ -337,7 +337,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Only SpeakType's own standard quit shortcut preserves active capture.
-    /// A Command-Q sent to another foreground app remains a recording combo cancel.
+    /// A Command-Q sent to another foreground app is still subject to combo-cancel.
     static func preservesRecordingForQuit(
         characters: String?, modifiers: NSEvent.ModifierFlags, isApplicationActive: Bool
     ) -> Bool {
