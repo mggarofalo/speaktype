@@ -16,5 +16,5 @@ In hold mode with a modifier hotkey, any key pressed while the hotkey is held ca
 
 ## Impact
 
-- `speaktype/App/AppDelegate.swift`: records when the hotkey went down, and moves the cancel decision into a pure static function.
+- `speaktype/App/AppDelegate.swift`: moves the cancel decision into a pure static function, then records when the hotkey went down and times key presses against it.
 - `speaktypeTests`: unit tests for the decision.

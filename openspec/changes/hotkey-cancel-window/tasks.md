@@ -1,11 +1,11 @@
 ## 1. Refactor
 
-- [ ] 1.1 Move the combo-cancel decision into a pure static function with unchanged behaviour, and record when the hotkey went down
+- [x] 1.1 Move the combo-cancel decision into a pure static function with unchanged behaviour
 
 ## 2. Fix
 
-- [ ] 2.1 Cancel on a key without an extra modifier only within 0.5 s of the hotkey going down
-- [ ] 2.2 Unit tests for the window, extra modifiers, Fn arrow keys and the existing exclusions
+- [x] 2.1 Record when the hotkey went down; cancel on a key without an extra modifier only within 0.5 s of the hotkey going down
+- [x] 2.2 Unit tests for the window, extra modifiers, Fn arrow keys and the existing exclusions
 
 ## 3. Verify
 

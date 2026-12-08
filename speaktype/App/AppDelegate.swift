@@ -11,6 +11,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotkeyEventTap: CFMachPort?
     private var hotkeyEventTapSource: CFRunLoopSource?
     var isHotkeyPressed = false
+    /// System uptime when the hotkey last went down; key presses are timed against it.
+    private var hotkeyDownUptime: TimeInterval = 0
     private var cancellables = Set<AnyCancellable>()
     private var lastHandledHotkeyTimestamp: TimeInterval = 0
     private var lastHandledHotkeyPressedState = false
@@ -308,6 +310,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let currentHotkey = getSelectedHotkey()
         if isPressed && !isHotkeyPressed {
             isHotkeyPressed = true
+            hotkeyDownUptime = ProcessInfo.processInfo.systemUptime
 
             if currentHotkey == .fn {
                 suppressEmojiPicker()
@@ -342,19 +345,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return isApplicationActive && characters?.lowercased() == "q" && shortcutModifiers == .command
     }
 
+    /// How long after the hotkey goes down a key press still counts as part of a
+    /// shortcut (⌘C typed with a ⌘ hotkey) rather than typing during dictation.
+    static let shortcutWindow: TimeInterval = 0.5
+
     /// Whether a key press made while the hotkey is held cancels the recording.
     /// Combo-cancel exists for modifier-only hotkeys (#43): the user pressed
     /// e.g. ⌘C while their ⌘ hotkey was recording. A chord hotkey already
     /// includes a non-modifier key, so this heuristic does not apply.
+    /// The held hotkey's own flag is on every key press, so a key cancels only
+    /// right after the hotkey went down, or when it adds another modifier.
     static func shouldCancelForKeyPress(
-        keyCode: UInt16, modifiers: NSEvent.ModifierFlags, hotkey: HotkeyOption, isHoldMode: Bool
+        keyCode: UInt16, modifiers: NSEvent.ModifierFlags, hotkey: HotkeyOption, isHoldMode: Bool,
+        secondsSinceHotkeyDown: TimeInterval
     ) -> Bool {
         guard hotkey != .chord, isHoldMode else { return false }
-        guard !modifiers.intersection(.deviceIndependentFlagsMask).isEmpty else { return false }
         guard keyCode != hotkey.keyCode else { return false }
         // Ignore the synthetic F19 posted by suppressEmojiPicker() — it carries the
         // held Fn flag and would otherwise cancel the recording immediately.
-        return keyCode != emojiSuppressionKeyCode
+        guard keyCode != emojiSuppressionKeyCode else { return false }
+        return secondsSinceHotkeyDown < shortcutWindow
+            || hasExtraModifier(modifiers, hotkey: hotkey)
+    }
+
+    /// Command, Control, Option or Shift beyond the hotkey's own. Fn is left out:
+    /// arrow, Home/End and function keys carry it without Fn being held.
+    private static func hasExtraModifier(_ modifiers: NSEvent.ModifierFlags, hotkey: HotkeyOption) -> Bool {
+        !modifiers.intersection([.command, .control, .option, .shift])
+            .subtracting(hotkey.modifierFlag).isEmpty
     }
 
     private func handleModifierComboEvent(_ event: NSEvent) {
@@ -368,7 +386,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             keyCode: event.keyCode,
             modifiers: event.modifierFlags,
             hotkey: getSelectedHotkey(),
-            isHoldMode: UserDefaults.standard.integer(forKey: "recordingMode") == 0
+            isHoldMode: UserDefaults.standard.integer(forKey: "recordingMode") == 0,
+            secondsSinceHotkeyDown: event.timestamp - hotkeyDownUptime
         ) else { return }
 
         isHotkeyPressed = false
