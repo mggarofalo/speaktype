@@ -15,6 +15,17 @@ In hold mode with a modifier hotkey, a key press SHALL send a cancel request (se
 - **WHEN** the hotkey is Right ⌥ in hold mode, the user has held it for more than 0.5 s, and types "a"
 - **THEN** recording continues and the key press reaches the focused app as usual
 
+### Requirement: Quitting SpeakType does not cancel the recording
+A ⌘Q key press SHALL NOT cancel the recording when SpeakType is the active app and Command is the only one of Command, Control, Option and Shift held. The quit then finishes the recording (see `app-shell`). A ⌘Q sent while another app is active, or a Q with other modifiers, SHALL still be subject to the cancel rule above.
+
+#### Scenario: ⌘Q in SpeakType
+- **WHEN** SpeakType is active, the user holds the Command hotkey and presses ⌘Q
+- **THEN** the recording is not cancelled, and is transcribed and saved before the app quits
+
+#### Scenario: ⌘Q in another app
+- **WHEN** another app is active and the user presses ⌘Q within 0.5 s of pressing a Command hotkey
+- **THEN** the recording is cancelled
+
 ## ADDED Requirements
 
 ### Requirement: Which modifiers count as extra
