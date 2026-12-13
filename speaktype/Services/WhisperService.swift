@@ -269,6 +269,9 @@ class WhisperService {
         } else if let cppModelURL {
             loadingStage = "Loading whisper.cpp model..."
             try await cppEngine.load(modelPath: cppModelURL.path)
+            // Not awaited: the model is usable now, and the warm-up only moves
+            // the first-inference cost off the first dictation.
+            Task { [cppEngine] in await cppEngine.warmUp() }
         } else {
             try await loadWhisperKit(variant: key.variant)
         }

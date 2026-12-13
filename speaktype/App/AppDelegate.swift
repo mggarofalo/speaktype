@@ -25,6 +25,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Self.syncLaunchAtLoginPreference()
 
         miniRecorderController = MiniRecorderWindowController()
+        preloadSelectedModel()
 
         // Setup dynamic hotkey monitoring based on user selection
         setupHotkeyMonitoring()
@@ -37,6 +38,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.showUpdateWindow()
             }
             .store(in: &cancellables)
+    }
+
+    /// Loads the selected model at launch instead of on the first hotkey press.
+    ///
+    /// The recorder panel is built lazily, so its own preload (MiniRecorderView
+    /// `initializedService`) only starts when the user first presses the hotkey,
+    /// and a short first dictation then waits for the load. That wait is about
+    /// half a second normally and 8-13 s on the first launch after an install or
+    /// macOS update, while Metal compiles whisper.cpp's shader library.
+    private func preloadSelectedModel() {
+        let variant = UserDefaults.standard.string(forKey: "selectedModelVariant") ?? ""
+        guard !variant.isEmpty else { return }
+        TranscriptionLifecycle.shared.perform {
+            try? await WhisperService.shared.loadModel(variant: variant)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

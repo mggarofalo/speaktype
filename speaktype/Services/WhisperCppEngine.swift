@@ -26,6 +26,23 @@ actor WhisperCppEngine {
         )
     }
 
+    /// Pays the first-inference cost ahead of the first dictation. Separate from
+    /// `load` so the model counts as ready the moment its weights are in: a
+    /// dictation that arrives mid-warm-up just queues behind it on this actor.
+    func warmUp() {
+        guard let context else { return }
+        let start = Date()
+        context.warmUp(threads: Self.threads)
+        let dt = Date().timeIntervalSince(start)
+        AppLogger.transcription.info(
+            "⏱️ whisper.cpp warm-up pass took \(String(format: "%.2f", dt), privacy: .public)s [compute=whispercpp]"
+        )
+    }
+
+    private static var threads: Int32 {
+        Int32(max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
+    }
+
     /// Releases the native context, which runs `whisper_free` (via
     /// `WhisperCPPContext.deinit`) and with it frees every Metal buffer ggml
     /// tracks in its residency-set collection.
@@ -52,7 +69,7 @@ actor WhisperCppEngine {
 
         let samples = try Self.decodePCM(url: audioFile)
         let lang = (language == "auto") ? nil : language
-        let threads = Int32(max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
+        let threads = Self.threads
         // Vocabulary parity with the WhisperKit path: bias decoding toward the
         // user's custom glossary via whisper.cpp's initial_prompt.
         let initialPrompt = WhisperService.vocabularyPrompt(
