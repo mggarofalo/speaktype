@@ -152,15 +152,8 @@ class MiniRecorderWindowController: NSObject {
                 return
             }
 
-            // 4. Re-activate the target app
-            if let app = self.lastActiveApp {
-                _ = await MainActor.run {
-                    app.activate()
-                }
-            }
-
-            // 5. Wait for focus
-            try? await Task.sleep(nanoseconds: 500_000_000)
+            // 4–5. Re-activate the target app and wait for focus
+            await FocusHandoff(target: self.lastActiveApp).run()
 
             // 6. Paste using CGEvent (Accessibility permission only)
             await MainActor.run {
