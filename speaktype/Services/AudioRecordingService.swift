@@ -32,7 +32,6 @@ class AudioRecordingService: NSObject, ObservableObject {
     private var setupTask: Task<Void, Never>?
     private var isStopping = false  // Flag to prevent appending during stop
 
-    private var shouldDiscardCurrentRecordingOutput = false
 
     private let audioQueue = DispatchQueue(label: "com.speaktype.audioQueue")
 
@@ -214,7 +213,6 @@ class AudioRecordingService: NSObject, ObservableObject {
 
         // 1. Reset flags and stale writer state before any new samples arrive.
         isStopping = false
-        shouldDiscardCurrentRecordingOutput = false
         resetMainWriterState()
         isRecording = true
 
@@ -284,7 +282,6 @@ class AudioRecordingService: NSObject, ObservableObject {
         _ = await setupTask?.value
 
         guard isRecording, let url = currentFileURL else { return nil }
-        shouldDiscardCurrentRecordingOutput = discardOutput
 
         // Ensure minimum recording duration to prevent empty/corrupted WAV files
         if let startTime = currentFileURL?.path.components(separatedBy: "-").last?
@@ -297,6 +294,12 @@ class AudioRecordingService: NSObject, ObservableObject {
             }
         }
 
+        markStopped()
+        let writer = await detachWriter()
+        return await finalize(writer, url: url, discard: discardOutput)
+    }
+
+    private func markStopped() {
         // Set stopping flag BEFORE anything else to prevent race conditions
         isStopping = true
         isRecording = false  // Stop capturing new frames immediately
@@ -304,48 +307,65 @@ class AudioRecordingService: NSObject, ObservableObject {
             self.audioLevel = 0.0
             self.audioFrequency = 0.0
         }
+    }
 
-        return await withCheckedContinuation { continuation in
+    /// A stopped recording's file writer, taken off the service.
+    private struct DetachedWriter {
+        let writer: AVAssetWriter
+        let input: AVAssetWriterInput?
+    }
+
+    /// Takes the writer off the service. It hops through `audioQueue`, so every
+    /// buffer delivered before the stop has been handled by the time it returns.
+    private func detachWriter() async -> DetachedWriter? {
+        await withCheckedContinuation { continuation in
             audioQueue.async {
-                let finishGroup = DispatchGroup()
-                var finalizedRecordingURL: URL?
-                let discardOutput = self.shouldDiscardCurrentRecordingOutput
-
-                // --- Finalize main (full) recording ---
-                let writer = self.assetWriter
-                let writerInput = self.assetWriterInput
-                self.resetMainWriterState()
-
-                if let writer {
-                    finishGroup.enter()
-                    writerInput?.markAsFinished()
-                    writer.finishWriting {
-                        self.audioQueue.async {
-                            if discardOutput {
-                                try? FileManager.default.removeItem(at: url)
-                            } else {
-                                finalizedRecordingURL = Self.validatedAudioFileURL(
-                                    at: url,
-                                    writer: writer,
-                                    label: "Recording"
-                                )
-                                if let finalizedRecordingURL {
-                                    print("Recording finished saving to \(finalizedRecordingURL.path)")
-                                } else {
-                                    try? FileManager.default.removeItem(at: url)
-                                }
-                            }
-                            finishGroup.leave()
-                        }
-                    }
+                let detached = self.assetWriter.map {
+                    DetachedWriter(writer: $0, input: self.assetWriterInput)
                 }
+                self.resetMainWriterState()
+                continuation.resume(returning: detached)
+            }
+        }
+    }
 
-                finishGroup.notify(queue: self.audioQueue) {
+    /// Finishes the detached writer, checks (or discards) its file, and idles
+    /// the microphone. Returns the recording's URL when the file is usable.
+    private func finalize(_ detached: DetachedWriter?, url: URL, discard: Bool) async -> URL? {
+        await withCheckedContinuation { continuation in
+            audioQueue.async {
+                func finish(_ finalizedRecordingURL: URL?) {
                     // Keep microphone fully idle outside active recordings.
                     self.captureSession?.stopRunning()
                     self.isStopping = false
-                    self.shouldDiscardCurrentRecordingOutput = false
                     continuation.resume(returning: finalizedRecordingURL)
+                }
+
+                guard let detached else {
+                    finish(nil)
+                    return
+                }
+
+                detached.input?.markAsFinished()
+                detached.writer.finishWriting {
+                    self.audioQueue.async {
+                        var finalizedRecordingURL: URL?
+                        if discard {
+                            try? FileManager.default.removeItem(at: url)
+                        } else {
+                            finalizedRecordingURL = Self.validatedAudioFileURL(
+                                at: url,
+                                writer: detached.writer,
+                                label: "Recording"
+                            )
+                            if let finalizedRecordingURL {
+                                print("Recording finished saving to \(finalizedRecordingURL.path)")
+                            } else {
+                                try? FileManager.default.removeItem(at: url)
+                            }
+                        }
+                        finish(finalizedRecordingURL)
+                    }
                 }
             }
         }
