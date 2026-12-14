@@ -98,6 +98,10 @@ struct MiniRecorderView: View {
 
     // MARK: - State for Escape key cancellation
     @State private var cancelCommit = false
+
+    /// Identifies the spoken language during an "Auto-detect" dictation, so
+    /// the decode at key-up does not have to. Nil when it does not apply.
+    @State private var languageDetector: LiveLanguageDetector?
     @State private var globalEscapeMonitor: Any?
     @State private var localEscapeMonitor: Any?
 
@@ -426,6 +430,7 @@ struct MiniRecorderView: View {
         // a second finalizer while cancellation awaits the writer.
         isListening = false
         isProcessing = true
+        languageDetector = nil
         TranscriptionLifecycle.shared.perform {
             _ = await audioRecorder.stopRecording(discardOutput: true)
 
@@ -509,7 +514,37 @@ struct MiniRecorderView: View {
 
         debugLog("Starting recording...")
         audioRecorder.startRecording()
+        startLanguageDetection()
         isListening = true
+    }
+
+    /// Only whisper.cpp dictations on "Auto-detect" detect while recording;
+    /// everything else already knows its language or decodes as before.
+    private func startLanguageDetection() {
+        languageDetector = nil
+        guard whisperService.acceptsCapturedSamples,
+            LanguagePreferences.effectiveLanguage(forModel: selectedModel)
+                == LanguagePreferences.autoCode,
+            let capture = audioRecorder.currentCapture
+        else { return }
+
+        let whisperService = whisperService
+        let detector = LiveLanguageDetector { samples in
+            await whisperService.detectLanguage(samples: samples)
+        }
+        detector.follow { capture.samples(from: $0) }
+        languageDetector = detector
+    }
+
+    /// The language to decode a captured dictation with. The setting is read
+    /// at stop, so a language picked in the panel while recording wins over
+    /// whatever was detected.
+    private func languageForCapturedDictation(_ detector: LiveLanguageDetector?) async
+        -> String
+    {
+        let language = LanguagePreferences.effectiveLanguage(forModel: selectedModel)
+        guard language == LanguagePreferences.autoCode else { return language }
+        return await detector?.finish() ?? language
     }
 
     private func stopAndTranscribe() {
@@ -544,6 +579,7 @@ struct MiniRecorderView: View {
             guard let recording else {
                 debugLog("No recording, cancelling")
                 await MainActor.run {
+                    languageDetector = nil
                     isListening = false
                     isProcessing = false
                     onCancel?()
@@ -600,6 +636,7 @@ struct MiniRecorderView: View {
                     await processRecording(recording)
                 } else {
                     await MainActor.run {
+                        languageDetector = nil
                         onCancel?()
                     }
                 }
@@ -639,6 +676,10 @@ struct MiniRecorderView: View {
 
     private func processRecording(_ recording: StoppedRecording) async {
         debugLog("processRecording started")
+        // Taken here so every way out of this function drops the detector,
+        // which stops it reading the finished recording.
+        let detector = languageDetector
+        languageDetector = nil
         do {
             // Ensure model is loaded before transcribing
             if !whisperService.isReadyToTranscribe(variant: selectedModel) {
@@ -667,14 +708,15 @@ struct MiniRecorderView: View {
             if !cancelCommit {
                 await MainActor.run { statusMessage = "Transcribing..." }
             }
-            let language = LanguagePreferences.effectiveLanguage(forModel: selectedModel)
             let text: String
             switch recording {
             case .captured(let captured):
                 text = try await whisperService.transcribe(
-                    samples: captured.samples, language: language)
+                    samples: captured.samples, language: await languageForCapturedDictation(detector))
             case .file(let url):
-                text = try await whisperService.transcribe(audioFile: url, language: language)
+                text = try await whisperService.transcribe(
+                    audioFile: url,
+                    language: LanguagePreferences.effectiveLanguage(forModel: selectedModel))
             }
             debugLog("Transcription result: \(text.prefix(50))...")
 

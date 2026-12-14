@@ -12,7 +12,7 @@ A dictation from the recorder panel that starts with the language "auto" on the 
 - **THEN** no detection runs during recording
 
 ### Requirement: Counting speech for detection
-Speech SHALL be counted in 20 ms frames. A frame SHALL count when it is the third or later consecutive frame whose level is above −52 dBFS and more than 12 dB above the quietest level heard so far in the dictation.
+Speech SHALL be counted in 20 ms frames. A frame SHALL count when it is the third or later consecutive frame whose level is above −52 dBFS and more than 12 dB above the noise floor. The noise floor SHALL start at −50 dBFS, drop at once to any quieter frame's level (not below −80 dBFS), and otherwise rise by 0.02 dB per frame.
 
 #### Scenario: Key click
 - **WHEN** the only sound in a dictation is a 40 ms click

@@ -147,6 +147,11 @@ nonisolated final class LiveLanguageDetector: @unchecked Sendable {
         self.detect = detect
     }
 
+    /// A dictation that is cancelled never calls `finish`.
+    deinit {
+        following?.cancel()
+    }
+
     /// Reads a recording's samples as they arrive, until the policy has heard
     /// enough or `finish` is called. `samplesFrom(n)` returns the samples
     /// captured so far from index `n` on.

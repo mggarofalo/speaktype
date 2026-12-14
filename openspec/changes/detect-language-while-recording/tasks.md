@@ -11,7 +11,7 @@
 
 ## 3. Use it in a dictation
 
-- [ ] 3.1 In `MiniRecorderView`, create a `LiveLanguageDetector` when a dictation starts on "auto" with whisper.cpp, feed it the live samples, and at stop decode with its language when the setting is still "auto". Verify the app and test targets build.
+- [x] 3.1 In `MiniRecorderView`, create a `LiveLanguageDetector` when a dictation starts on "auto" with whisper.cpp, feed it the live samples, and at stop decode with its language when the setting is still "auto". Verify the app and test targets build.
 
 ## 4. Manual check on the owner's Mac
 

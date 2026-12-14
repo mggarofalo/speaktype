@@ -25,7 +25,7 @@ The stacked-on change captures each dictation as 16 kHz mono samples in memory a
 
 **A probability floor of 0.5.** `whisper_full` takes the top language however weak. Pinning only a confident guess means a doubtful prefix is re-judged by the decode on the whole clip. The value is a judgement, not a measurement; no test clip came near it.
 
-**Speech is measured with an energy gate, not a voice-activity model.** `SpeechMeter` counts 20 ms frames that are the third or later consecutive frame louder than both −52 dBFS and 12 dB above a noise floor that tracks the quietest audio heard. It only needs to avoid running the detection on silence. Silero through whisper.cpp was the alternative; it needs a model file the app does not ship.
+**Speech is measured with an energy gate, not a voice-activity model.** `SpeechMeter` counts 20 ms frames that are the third or later consecutive frame louder than both −52 dBFS and 12 dB above a noise floor that drops to the quietest audio heard and creeps up 1 dB a second. It only needs to avoid running the detection on silence. Silero through whisper.cpp was the alternative; it needs a model file the app does not ship.
 
 **Give up after 30 s of audio without 1.5 s of speech.** whisper.cpp's own detection reads only the first 30 s, and this bounds the detector's copy of the audio at about 2 MB.
 
