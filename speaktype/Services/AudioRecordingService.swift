@@ -32,6 +32,10 @@ class AudioRecordingService: NSObject, ObservableObject {
     private var setupTask: Task<Void, Never>?
     private var isStopping = false  // Flag to prevent appending during stop
 
+    /// The current (or most recent) recording's audio in memory, readable
+    /// while the recording is still running. Replaced when a recording starts.
+    private(set) var currentCapture: CapturedPCM?
+
 
     private let audioQueue = DispatchQueue(label: "com.speaktype.audioQueue")
 
@@ -199,8 +203,6 @@ class AudioRecordingService: NSObject, ObservableObject {
             guard let session = self.captureSession, !session.isRunning else { return }
             print("🎤 Pre-warming audio capture session...")
             session.startRunning()
-            // Give it a moment to fully initialize
-            Thread.sleep(forTimeInterval: 0.3)
             print("🎤 Audio capture session ready")
         }
     }
@@ -214,6 +216,8 @@ class AudioRecordingService: NSObject, ObservableObject {
         // 1. Reset flags and stale writer state before any new samples arrive.
         isStopping = false
         resetMainWriterState()
+        // In place before the session starts, so no delivered buffer is missed.
+        currentCapture = CapturedPCM()
         isRecording = true
 
         // 2. Wrap setup in a Task so stopRecording can wait for it
@@ -223,9 +227,9 @@ class AudioRecordingService: NSObject, ObservableObject {
                 audioQueue.async {
                     if self.captureSession?.isRunning != true {
                         print("🎤 Starting capture session...")
+                        // Blocks until the session is live; buffers are kept
+                        // from the first one it delivers.
                         self.captureSession?.startRunning()
-                        // Wait for session to be ready
-                        Thread.sleep(forTimeInterval: 0.3)
                         print("🎤 Capture session started")
                     }
                     continuation.resume()
@@ -295,8 +299,36 @@ class AudioRecordingService: NSObject, ObservableObject {
         }
 
         markStopped()
-        let writer = await detachWriter()
+        let writer = await detachWriter(finishing: currentCapture)
         return await finalize(writer, url: url, discard: discardOutput)
+    }
+
+    /// A stopped recording whose audio is already in memory. The WAV is still
+    /// written and checked, but nothing on the transcription path waits for it.
+    struct CapturedRecording {
+        /// 16 kHz mono Float PCM, ready for whisper.cpp.
+        let samples: [Float]
+        /// Resolves to the recording file, or nil when it failed the file check.
+        let file: Task<URL?, Never>
+
+        var duration: TimeInterval { Double(samples.count) / CapturedPCM.sampleRate }
+    }
+
+    /// Stops capturing and returns the audio at once. Finalising the file and
+    /// idling the microphone carry on in the background, and there is no
+    /// minimum-length wait: the caller decides what too little audio means.
+    func stopRecordingCapturingSamples() async -> CapturedRecording? {
+        _ = await setupTask?.value
+
+        guard isRecording, let url = currentFileURL, let capture = currentCapture else {
+            return nil
+        }
+
+        markStopped()
+        let writer = await detachWriter(finishing: capture)
+        return CapturedRecording(
+            samples: capture.samples(),
+            file: Task { await self.finalize(writer, url: url, discard: false) })
     }
 
     private func markStopped() {
@@ -315,14 +347,17 @@ class AudioRecordingService: NSObject, ObservableObject {
         let input: AVAssetWriterInput?
     }
 
-    /// Takes the writer off the service. It hops through `audioQueue`, so every
-    /// buffer delivered before the stop has been handled by the time it returns.
-    private func detachWriter() async -> DetachedWriter? {
+    /// Takes the writer off the service and closes the in-memory capture. It
+    /// hops through `audioQueue`, so every buffer delivered before the stop has
+    /// been handled by the time it returns.
+    private func detachWriter(finishing capture: CapturedPCM?) async -> DetachedWriter? {
         await withCheckedContinuation { continuation in
             audioQueue.async {
                 let detached = self.assetWriter.map {
                     DetachedWriter(writer: $0, input: self.assetWriterInput)
                 }
+                // The last append has happened; release the resampler's tail.
+                capture?.finish()
                 self.resetMainWriterState()
                 continuation.resume(returning: detached)
             }
@@ -335,9 +370,12 @@ class AudioRecordingService: NSObject, ObservableObject {
         await withCheckedContinuation { continuation in
             audioQueue.async {
                 func finish(_ finalizedRecordingURL: URL?) {
-                    // Keep microphone fully idle outside active recordings.
-                    self.captureSession?.stopRunning()
-                    self.isStopping = false
+                    // Keep microphone fully idle outside active recordings —
+                    // unless the next recording began while this one finalised.
+                    if !self.isRecording {
+                        self.captureSession?.stopRunning()
+                        self.isStopping = false
+                    }
                     continuation.resume(returning: finalizedRecordingURL)
                 }
 
@@ -416,6 +454,7 @@ extension AudioRecordingService: AVCaptureAudioDataOutputSampleBufferDelegate {
 
         // Don't append if we're stopping - prevents race condition crash
         guard !isStopping else { return }
+        currentCapture?.append(sampleBuffer)
         guard let writer = assetWriter, let input = assetWriterInput else { return }
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
