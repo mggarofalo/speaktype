@@ -374,8 +374,6 @@ class WhisperService {
             guard FileManager.default.fileExists(atPath: audioFile.path) else {
                 throw TranscriptionError.fileNotFound
             }
-            isTranscribing = true
-            defer { isTranscribing = false }
             // noContext: true — the engine reuses one persistent WhisperCPPContext
             // across recordings, and whisper.cpp's no_context=false default seeds
             // each whisper_full call's decoder prompt from the PREVIOUS call's
@@ -386,13 +384,13 @@ class WhisperService {
             // distinct clips). Clearing prompt_past per recording fixes it without
             // affecting within-clip cross-window coherence, which depends only on
             // tokens decoded inside the current call, not on no_context.
-            let output = try await cppEngine.transcribe(
-                audioFile: audioFile, language: language,
-                noContext: WhisperCppTuning.noContext,
-                entropyThreshold: WhisperCppTuning.entropyThreshold,
-                temperatureIncrement: WhisperCppTuning.temperatureIncrement)
-            lastDetectedLanguage = output.languageCode
-            return output.text
+            return try await transcribeWithCpp { engine in
+                try await engine.transcribe(
+                    audioFile: audioFile, language: language,
+                    noContext: WhisperCppTuning.noContext,
+                    entropyThreshold: WhisperCppTuning.entropyThreshold,
+                    temperatureIncrement: WhisperCppTuning.temperatureIncrement)
+            }
         }
 
         guard let pipe = pipe else {
@@ -428,6 +426,17 @@ class WhisperService {
             print("Transcription failed: \(error.localizedDescription)")
             throw error
         }
+    }
+
+    /// Runs one whisper.cpp decode and publishes its state and detected language.
+    private func transcribeWithCpp(
+        _ decode: (WhisperCppEngine) async throws -> TranscriptionOutput
+    ) async throws -> String {
+        isTranscribing = true
+        defer { isTranscribing = false }
+        let output = try await decode(cppEngine)
+        lastDetectedLanguage = output.languageCode
+        return output.text
     }
 
     private func decodingOptions(for language: String) -> DecodingOptions {

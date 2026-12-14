@@ -48,9 +48,18 @@ actor WhisperCppEngine {
         audioFile: URL, language: String, noContext: Bool = false,
         entropyThreshold: Float = 3.0, temperatureIncrement: Float = 0.2
     ) throws -> TranscriptionOutput {
+        try transcribe(
+            samples: try Self.decodePCM(url: audioFile), language: language, noContext: noContext,
+            entropyThreshold: entropyThreshold, temperatureIncrement: temperatureIncrement)
+    }
+
+    /// Transcribes 16 kHz mono Float PCM (range -1...1) that is already in memory.
+    func transcribe(
+        samples: [Float], language: String, noContext: Bool = false,
+        entropyThreshold: Float = 3.0, temperatureIncrement: Float = 0.2
+    ) throws -> TranscriptionOutput {
         guard let context else { throw WhisperService.TranscriptionError.notInitialized }
 
-        let samples = try Self.decodePCM(url: audioFile)
         let lang = (language == "auto") ? nil : language
         let threads = Int32(max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
         // Vocabulary parity with the WhisperKit path: bias decoding toward the
