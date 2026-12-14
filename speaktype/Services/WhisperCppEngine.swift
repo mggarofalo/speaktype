@@ -41,6 +41,24 @@ actor WhisperCppEngine {
         loadedModelPath = nil
     }
 
+    private static var threadCount: Int32 {
+        Int32(max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
+    }
+
+    /// Names the language spoken in 16 kHz mono samples without transcribing
+    /// them. Serialized with `transcribe` by the actor, which matters: both
+    /// write the context's mel spectrogram.
+    func detectLanguage(samples: [Float]) throws -> LanguageGuess? {
+        guard let context else { throw WhisperService.TranscriptionError.notInitialized }
+        let start = Date()
+        let guess = try context.detectLanguage(samples: samples, threads: Self.threadCount)
+        let dt = Date().timeIntervalSince(start)
+        AppLogger.transcription.info(
+            "⏱️ Detected language \(guess?.languageCode ?? "?", privacy: .public) (p=\(String(format: "%.2f", guess?.probability ?? 0), privacy: .public)) from \(String(format: "%.1f", Double(samples.count) / 16000.0), privacy: .public)s audio in \(String(format: "%.2f", dt), privacy: .public)s [compute=whispercpp]"
+        )
+        return guess.map { LanguageGuess(languageCode: $0.languageCode, probability: $0.probability) }
+    }
+
     /// The loop-resistance parameters default to the validated production values
     /// (see WhisperCPPContext.transcribe — entropyThreshold 3.0 contains the
     /// repetition loop); they are exposed only so tests can sweep them.
@@ -61,7 +79,7 @@ actor WhisperCppEngine {
         guard let context else { throw WhisperService.TranscriptionError.notInitialized }
 
         let lang = (language == "auto") ? nil : language
-        let threads = Int32(max(1, ProcessInfo.processInfo.activeProcessorCount - 2))
+        let threads = Self.threadCount
         // Vocabulary parity with the WhisperKit path: bias decoding toward the
         // user's custom glossary via whisper.cpp's initial_prompt.
         let initialPrompt = WhisperService.vocabularyPrompt(
