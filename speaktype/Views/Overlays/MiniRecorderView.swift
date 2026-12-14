@@ -601,7 +601,8 @@ struct MiniRecorderView: View {
 
     private func debugLog(_ message: String) {
         let logPath = "/tmp/speaktype_debug.log"
-        let logEntry = "[\(Date())] \(message)\n"
+        let logEntry = Self.flowLogLine(
+            message, date: Date(), uptime: ProcessInfo.processInfo.systemUptime)
         if let data = logEntry.data(using: .utf8) {
             if FileManager.default.fileExists(atPath: logPath) {
                 if let handle = FileHandle(forWritingAtPath: logPath) {
@@ -613,6 +614,13 @@ struct MiniRecorderView: View {
                 FileManager.default.createFile(atPath: logPath, contents: data)
             }
         }
+    }
+
+    /// One flow-log line. The uptime has millisecond precision so the time
+    /// between two steps (hotkey up → transcribed → delivered) can be read
+    /// straight off the log; the wall clock alone only resolves seconds.
+    static func flowLogLine(_ message: String, date: Date, uptime: TimeInterval) -> String {
+        "[\(date)] [t=\(String(format: "%.3f", uptime))] \(message)\n"
     }
 
     private func processRecording(url: URL) async {
@@ -662,19 +670,15 @@ struct MiniRecorderView: View {
                 return
             }
 
-            let duration = await getAudioDuration(url: url)
+            // Read what the history entry needs before delivering: once
+            // `isProcessing` clears, the next dictation may change both.
             let modelName =
                 AIModel.availableModels.first(where: { $0.variant == selectedModel })?.name
                 ?? selectedModel
-            HistoryService.shared.addItem(
-                transcript: text,
-                duration: duration,
-                audioFileURL: url,
-                modelUsed: modelName,
-                transcriptionTime: nil,
-                detectedLanguage: whisperService.lastDetectedLanguage
-            )
+            let detectedLanguage = whisperService.lastDetectedLanguage
 
+            // Deliver first. History bookkeeping (reading the duration back
+            // from disk, queueing the write) must not delay the paste.
             debugLog("Calling onCommit...")
             await MainActor.run {
                 if !cancelCommit {
@@ -688,6 +692,16 @@ struct MiniRecorderView: View {
                     onCancel?()
                 }
             }
+
+            let duration = await getAudioDuration(url: url)
+            HistoryService.shared.addItem(
+                transcript: text,
+                duration: duration,
+                audioFileURL: url,
+                modelUsed: modelName,
+                transcriptionTime: nil,
+                detectedLanguage: detectedLanguage
+            )
             debugLog("onCommit called successfully")
         } catch {
             debugLog("Error: \(error.localizedDescription)")

@@ -1,4 +1,5 @@
 import Cocoa
+import OSLog
 import SwiftUI
 
 class MiniRecorderWindowController: NSObject {
@@ -152,22 +153,20 @@ class MiniRecorderWindowController: NSObject {
                 return
             }
 
-            // 4. Re-activate the target app
-            if let app = self.lastActiveApp {
-                _ = await MainActor.run {
-                    app.activate()
-                }
-            }
+            // 4. Make sure the target app is frontmost. It normally never
+            // lost focus, in which case this returns at once.
+            let focusStart = ContinuousClock.now
+            let focus = await FocusHandoff(target: self.lastActiveApp).run()
+            AppLogger.transcription.info(
+                "⏱️ Paste target focus: \(String(describing: focus), privacy: .public) after \(String(describing: ContinuousClock.now - focusStart), privacy: .public)"
+            )
 
-            // 5. Wait for focus
-            try? await Task.sleep(nanoseconds: 500_000_000)
-
-            // 6. Paste using CGEvent (Accessibility permission only)
+            // 5. Paste using CGEvent (Accessibility permission only)
             await MainActor.run {
                 ClipboardService.shared.paste()
             }
 
-            // 7. Give the target app time to consume the ⌘V, then put the
+            // 6. Give the target app time to consume the ⌘V, then put the
             // user's original clipboard back. Restoring too early would make
             // the paste deliver the OLD clipboard instead of the transcript.
             try? await Task.sleep(nanoseconds: 1_000_000_000)
