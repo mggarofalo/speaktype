@@ -107,18 +107,18 @@ Screens that list models to choose from SHALL list the selected engine's catalog
 While a model downloads, its row SHALL label the progress "Downloading <variant>", or the engine's stage label when the engine reports one.
 
 #### Scenario: Parakeet being prepared
-- **WHEN** the Parakeet model's files have arrived and it is being compiled
+- **WHEN** part of the Parakeet model is being compiled
 - **THEN** its row shows "Preparing model for this Mac…" with the progress bar and "Cancel"
 
 ### Requirement: Parakeet download and preparation
-Downloading the Parakeet model SHALL fetch its files, then load the model once so that CoreML compiles it for this Mac, and only then write `.prepared` and report it as downloaded. Pressing "Download" again SHALL reuse files that are already complete.
+Downloading the Parakeet model SHALL fetch its files, then load the model once from disk so that CoreML has compiled it for this Mac, and only then write `.prepared` and report it as downloaded. A later download SHALL wait for a cancelled one to stop before writing to the folder. Pressing "Download" again SHALL reuse files that are already complete.
 
 #### Scenario: Successful download
 - **WHEN** the user downloads Parakeet TDT v2 and both steps succeed
 - **THEN** the row offers "Use" and the first dictation does not wait for a compile
 
 ### Requirement: Parakeet download progress and failures
-Progress SHALL run from 0 to 90% while the Parakeet files download and SHALL stay below 100% while the model is prepared, with the stage label "Preparing model for this Mac…". A failure in either step SHALL show the error in the row and leave the model not downloaded.
+Progress SHALL run from 0 to 90% while the Parakeet files are fetched and compiled, SHALL never move backwards, and SHALL stay at or below 90% until the final load finishes. The stage label "Preparing model for this Mac…" SHALL show from the first compile until the download ends. A failure in either step SHALL show the error in the row and leave the model not downloaded.
 
 #### Scenario: Preparation fails
 - **WHEN** the files download but loading the model fails

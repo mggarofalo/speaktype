@@ -7,12 +7,14 @@ enum TranscriptionEngineKind: String, CaseIterable {
     case whisperkit
     case whispercpp
     case mlx
+    case parakeet
 
     var displayName: String {
         switch self {
         case .whisperkit: return "WhisperKit (CoreML)"
         case .whispercpp: return "whisper.cpp (Metal)"
         case .mlx: return "MLX"
+        case .parakeet: return "Parakeet (CoreML)"
         }
     }
 }

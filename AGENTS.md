@@ -75,12 +75,16 @@ If the merge step fails, the branch and bump commit are already pushed — merge
 
 ## Transcription Engines
 
-Two engines sit behind `TranscriptionEngine` / `TranscriptionEngineSelection` (`speaktype/Services/TranscriptionEngine.swift`), selectable in Settings → General and via the `transcriptionEngine` default (`whisperkit` | `whispercpp`):
+Three engines sit behind `TranscriptionEngine` / `TranscriptionEngineSelection` (`speaktype/Services/TranscriptionEngine.swift`), selectable in Settings → General and via the `transcriptionEngine` default (`whisperkit` | `whispercpp` | `parakeet`):
 
 - **whisper.cpp (Metal) — the default.** Measured ~10–15× faster than CoreML for the *same* large-v3-turbo model on Apple Silicon (sub-second vs ~5s on short clips); the CoreML framework overhead, not the silicon, was the bottleneck. `WhisperCppEngine` (actor) calls the vendored xcframework via the `WhisperCPP` package. GGML models live in `~/Library/Application Support/SpeakType/whispercpp/` (`WhisperCppModelStorage`), auto-downloaded per variant from HuggingFace `ggerganov/whisper.cpp`.
 - **WhisperKit (CoreML) — kept selectable.** The original engine; CoreML models under `…/SpeakType/huggingface/` (`ModelStorage`).
 
-Both share the model-picker UI via `ModelCatalogService` + the `ModelManager` facade (forwards to the active engine's `ModelDownloadService` / `GgmlModelDownloadService`). `AIModel.variant` is the canonical id across both; each model carries both a CoreML `variant` and a `ggmlFilename`.
+- **Parakeet (CoreML, via FluidAudio) — opt-in, English-only.** `ParakeetEngine` (actor) runs NVIDIA Parakeet TDT 0.6B v2. Measured 44 ms for a 4 s clip against whisper.cpp's 555 ms, with equal or better English accuracy. It has its own one-model catalog (`AIModel.parakeetModels`) and stores the model under `…/SpeakType/parakeet/` (`ParakeetModelStorage`). CoreML compiles the model the first time an app loads it (10–20 s), so `ParakeetModelDownloadService` loads it once right after downloading and only then writes the `.prepared` marker that makes it count as downloaded. It ignores the custom vocabulary. FluidAudio is pinned to an exact version because it changes quickly.
+
+Engines do not all run the same models: ask `AIModel.models(for:)` for an engine's catalog, and `AIModel.model(for:)` to look a variant up across all of them. `EngineModelSelection` restores each engine's last-used model on a switch.
+
+All three share the model-picker UI via `ModelCatalogService` + the `ModelManager` facade (forwards to the active engine's `ModelDownloadService` / `GgmlModelDownloadService`). `AIModel.variant` is the canonical id across both; each model carries both a CoreML `variant` and a `ggmlFilename`.
 
 `WhisperService` owns the observable UI state and routes load/transcribe to the active engine. Per-transcription RTF is logged to `AppLogger.transcription` with a `[compute=…]` tag for benchmarking.
 

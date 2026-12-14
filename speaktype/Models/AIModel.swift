@@ -29,7 +29,7 @@ struct AIModel: Identifiable, Equatable {
     var displaySize: String {
         switch TranscriptionEngineSelection.current {
         case .whispercpp: return ggmlSize
-        case .whisperkit, .mlx: return size
+        case .whisperkit, .mlx, .parakeet: return size
         }
     }
 
@@ -115,16 +115,39 @@ struct AIModel: Identifiable, Equatable {
         ),
     ]
 
+    /// The models only the Parakeet engine runs. Speed and accuracy are on the
+    /// same 10-point scale as the Whisper entries, from measurements on real
+    /// English speech: faster than every Whisper model here and at least as
+    /// accurate as Large v3 Turbo. The Whisper-specific fields are unused.
+    static let parakeetModels: [AIModel] = [
+        AIModel(
+            name: "Parakeet TDT v2",
+            variant: ParakeetModelStorage.variant,
+            isEnglishOnly: true,
+            details: "English-only • Fastest • NVIDIA Parakeet 0.6B",
+            rating: "Excellent",
+            size: "443 MB",
+            speed: 10.0,
+            accuracy: 9.5,
+            expectedSizeBytes: 400_000_000,
+            minimumRAMGB: 4,
+            ggmlFilename: "",
+            ggmlExpectedSizeBytes: 0,
+            ggmlSize: "443 MB"
+        )
+    ]
+
     /// The models `engine` can run, in the order the picker lists them.
     static func models(for engine: TranscriptionEngineKind) -> [AIModel] {
         switch engine {
         case .whispercpp, .whisperkit, .mlx: return whisperModels
+        case .parakeet: return parakeetModels
         }
     }
 
     /// Every model of every engine, for looking a variant up by id (history
     /// rows keep the variant of whichever engine transcribed them).
-    static var allModels: [AIModel] { whisperModels }
+    static var allModels: [AIModel] { whisperModels + parakeetModels }
 
     /// Returns the expected minimum size for a given model variant
     static func expectedSize(for variant: String) -> Int64 {

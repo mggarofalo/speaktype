@@ -199,7 +199,10 @@ nonisolated enum WhisperCppModelStorage {
 
     /// Local file URL for a variant's GGML weights, or nil for unknown variants.
     static func modelURL(for variant: String) -> URL? {
-        guard let model = AIModel.model(for: variant) else { return nil }
+        // A model of another engine has no GGML file; without this guard its
+        // empty filename would resolve to the models directory itself.
+        guard let model = AIModel.model(for: variant), !model.ggmlFilename.isEmpty
+        else { return nil }
         return modelsDir.appendingPathComponent(model.ggmlFilename)
     }
 
@@ -211,7 +214,8 @@ nonisolated enum WhisperCppModelStorage {
 
     /// Remote download URL for a variant's GGML weights.
     static func downloadURL(for variant: String) -> URL? {
-        guard let model = AIModel.model(for: variant) else { return nil }
+        guard let model = AIModel.model(for: variant), !model.ggmlFilename.isEmpty
+        else { return nil }
         return URL(string: downloadBase + model.ggmlFilename)
     }
 

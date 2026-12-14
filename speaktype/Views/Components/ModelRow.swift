@@ -151,7 +151,7 @@ struct ModelRow: View {
     private var downloadProgressSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Downloading \(model.variant)")
+                Text(downloadService.downloadStage[model.variant] ?? "Downloading \(model.variant)")
                     .font(Typography.cardMeta)
                     .foregroundStyle(Color.textSecondary)
 

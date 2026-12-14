@@ -107,6 +107,10 @@ class WhisperService {
     /// state and delegates the actual load/transcribe to this engine.
     private let cppEngine = WhisperCppEngine()
 
+    /// Parakeet (FluidAudio / CoreML) engine, used when `transcriptionEngine`
+    /// selects it. Same division of labour as `cppEngine`.
+    private let parakeetEngine = ParakeetEngine()
+
     struct ModelLoadKey: Equatable {
         let engine: TranscriptionEngineKind
         let variant: String
@@ -225,7 +229,7 @@ class WhisperService {
         if modelLoader != nil { return true }
 
         switch key.engine {
-        case .whispercpp:
+        case .whispercpp, .parakeet:
             return true
         case .whisperkit, .mlx:
             return pipe != nil
@@ -236,6 +240,7 @@ class WhisperService {
         // Validate before invalidating a previously loaded model. Downloads are
         // handled by the model picker, never by the load/warmup operation.
         var cppModelURL: URL?
+        var loadsParakeet = false
         if modelLoader == nil {
             switch key.engine {
             case .whispercpp:
@@ -245,6 +250,11 @@ class WhisperService {
                     throw TranscriptionError.modelNotDownloaded
                 }
                 cppModelURL = url
+            case .parakeet:
+                guard ParakeetModelStorage.isDownloaded(variant: key.variant) else {
+                    throw TranscriptionError.modelNotDownloaded
+                }
+                loadsParakeet = true
             case .whisperkit, .mlx:
                 guard FileManager.default.fileExists(
                     atPath: ModelStorage.modelFolderURL(variant: key.variant).path)
@@ -269,6 +279,9 @@ class WhisperService {
         } else if let cppModelURL {
             loadingStage = "Loading whisper.cpp model..."
             try await cppEngine.load(modelPath: cppModelURL.path)
+        } else if loadsParakeet {
+            loadingStage = "Loading Parakeet model..."
+            try await parakeetEngine.load()
         } else {
             try await loadWhisperKit(variant: key.variant)
         }
@@ -287,6 +300,8 @@ class WhisperService {
         switch engine {
         case .whispercpp:
             loadedModelKeys.removeAll { $0.engine == .whispercpp }
+        case .parakeet:
+            loadedModelKeys.removeAll { $0.engine == .parakeet }
         case .whisperkit, .mlx:
             // These routes currently share WhisperKit's single in-memory pipe.
             loadedModelKeys.removeAll { $0.engine == .whisperkit || $0.engine == .mlx }
@@ -391,6 +406,16 @@ class WhisperService {
                 noContext: WhisperCppTuning.noContext,
                 entropyThreshold: WhisperCppTuning.entropyThreshold,
                 temperatureIncrement: WhisperCppTuning.temperatureIncrement)
+            lastDetectedLanguage = output.languageCode
+            return output.text
+        case .parakeet:
+            guard FileManager.default.fileExists(atPath: audioFile.path) else {
+                throw TranscriptionError.fileNotFound
+            }
+            isTranscribing = true
+            defer { isTranscribing = false }
+            // English-only: the requested language cannot change the outcome.
+            let output = try await parakeetEngine.transcribe(audioFile: audioFile)
             lastDetectedLanguage = output.languageCode
             return output.text
         case .whisperkit, .mlx:

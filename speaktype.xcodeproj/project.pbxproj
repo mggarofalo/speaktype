@@ -11,6 +11,7 @@
 		1CE4CB3F2F0EF6AF00C01C62 /* KeyboardShortcuts in Frameworks */ = {isa = PBXBuildFile; productRef = 1CE4CB3E2F0EF6AF00C01C62 /* KeyboardShortcuts */; };
 		1CE4CB412F0EF86B00C01C62 /* whisperkit-cli in Frameworks */ = {isa = PBXBuildFile; productRef = 1CE4CB402F0EF86B00C01C62 /* whisperkit-cli */; };
 		AA01010100000000000000A1 /* WhisperCPP in Frameworks */ = {isa = PBXBuildFile; productRef = AA01010100000000000000A2 /* WhisperCPP */; };
+		AA02020200000000000000A1 /* FluidAudio in Frameworks */ = {isa = PBXBuildFile; productRef = AA02020200000000000000A2 /* FluidAudio */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,6 +77,7 @@
 				1CE4CB3F2F0EF6AF00C01C62 /* KeyboardShortcuts in Frameworks */,
 				1CE4CB412F0EF86B00C01C62 /* whisperkit-cli in Frameworks */,
 				AA01010100000000000000A1 /* WhisperCPP in Frameworks */,
+				AA02020200000000000000A1 /* FluidAudio in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -148,6 +150,7 @@
 				1CE4CB3E2F0EF6AF00C01C62 /* KeyboardShortcuts */,
 				1CE4CB402F0EF86B00C01C62 /* whisperkit-cli */,
 				AA01010100000000000000A2 /* WhisperCPP */,
+				AA02020200000000000000A2 /* FluidAudio */,
 			);
 			productName = speaktype;
 			productReference = 362947222F0DBC4E00BE895D /* speaktype.app */;
@@ -235,6 +238,7 @@
 				1C547F222F0E7D07008120A6 /* XCRemoteSwiftPackageReference "WhisperKit" */,
 				1CE4CB3D2F0EF6AF00C01C62 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */,
 				AA01010100000000000000A3 /* XCLocalSwiftPackageReference "WhisperCPP" */,
+				AA02020200000000000000A3 /* XCRemoteSwiftPackageReference "FluidAudio" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 362947232F0DBC4E00BE895D /* Products */;
@@ -639,6 +643,14 @@
 				minimumVersion = 2.4.0;
 			};
 		};
+		AA02020200000000000000A3 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/FluidInference/FluidAudio";
+			requirement = {
+				kind = exactVersion;
+				version = 0.18.7;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -661,6 +673,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = AA01010100000000000000A3 /* XCLocalSwiftPackageReference "WhisperCPP" */;
 			productName = WhisperCPP;
+		};
+		AA02020200000000000000A2 /* FluidAudio */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA02020200000000000000A3 /* XCRemoteSwiftPackageReference "FluidAudio" */;
+			productName = FluidAudio;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

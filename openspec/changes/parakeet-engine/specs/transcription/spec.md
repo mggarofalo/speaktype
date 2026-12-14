@@ -38,7 +38,7 @@ After an engine switch, the app SHALL first choose the selected model for the ne
 - **THEN** no model is selected and the message tells them to choose a downloaded model in AI Models
 
 ### Requirement: A model must be on disk before it loads
-Loading a model SHALL NOT download it. For whisper.cpp the model's `.bin` file SHALL pass the presence check in `model-management`; for WhisperKit the model's folder SHALL exist; for Parakeet the model SHALL pass the Parakeet presence check in `model-management`. Otherwise the load SHALL fail with "Model not downloaded yet — download it from Settings → AI Models", and any model already loaded SHALL stay usable.
+Loading a model SHALL NOT download it. For whisper.cpp the model's `.bin` file SHALL pass the presence check in `model-management`; for WhisperKit the model's folder SHALL exist; for Parakeet the model SHALL pass the Parakeet presence check in `model-management`, and the load SHALL read only local files. Otherwise the load SHALL fail with "Model not downloaded yet — download it from Settings → AI Models", and any model already loaded SHALL stay usable.
 
 #### Scenario: Missing WhisperKit folder
 - **WHEN** WhisperKit is selected and the model's folder does not exist

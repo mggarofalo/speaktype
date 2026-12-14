@@ -421,17 +421,18 @@ struct GeneralSettingsTab: View {
                                 Picker("", selection: $transcriptionEngine) {
                                     Text("whisper.cpp").tag(TranscriptionEngineKind.whispercpp.rawValue)
                                     Text("WhisperKit").tag(TranscriptionEngineKind.whisperkit.rawValue)
+                                    Text("Parakeet").tag(TranscriptionEngineKind.parakeet.rawValue)
                                 }
                                 .pickerStyle(.segmented)
-                                .frame(width: 200)
+                                .frame(width: 290)
                                 .disabled(isSwitchingEngine || WhisperService.shared.isLoading)
-                                .onChange(of: transcriptionEngine) {
-                                    switchEngine()
+                                .onChange(of: transcriptionEngine) { previous, _ in
+                                    switchEngine(from: previous)
                                 }
                             }
 
                             Text(
-                                "whisper.cpp (Metal) is much faster on Apple Silicon. Each engine uses its own downloaded models."
+                                "whisper.cpp (Metal) is the default. Parakeet is faster and English-only. Each engine uses its own downloaded models."
                             )
                             .font(Typography.captionSmall)
                             .foregroundStyle(Color.textMuted)
@@ -527,6 +528,12 @@ struct GeneralSettingsTab: View {
                             )
                             .font(Typography.captionSmall)
                             .foregroundStyle(Color.textMuted)
+
+                            if transcriptionEngine == TranscriptionEngineKind.parakeet.rawValue {
+                                Text(Self.parakeetVocabularyNote)
+                                    .font(Typography.captionSmall)
+                                    .foregroundStyle(Color.orange)
+                            }
                         }
                     }
 
@@ -595,11 +602,22 @@ struct GeneralSettingsTab: View {
         }
     }
 
-    private func switchEngine() {
+    static let parakeetVocabularyNote =
+        "Parakeet does not use the custom vocabulary. Switch to whisper.cpp or WhisperKit to apply it."
+
+    private func switchEngine(from previousRawValue: String) {
         isSwitchingEngine = true
         engineStatus = "Checking downloaded models…"
         Task {
             await ModelManager.shared.refreshDownloadedModels()
+            // Engines do not all run the same models, so keep the selection
+            // valid for the new engine before trying to load it.
+            selectedModelVariant = EngineModelSelection.selectionAfterSwitch(
+                from: TranscriptionEngineKind(rawValue: previousRawValue)
+                    ?? TranscriptionEngineSelection.defaultKind,
+                to: TranscriptionEngineSelection.current,
+                current: selectedModelVariant,
+                isDownloaded: ModelManager.shared.isDownloaded(variant:))
             guard !selectedModelVariant.isEmpty,
                 ModelManager.shared.isDownloaded(variant: selectedModelVariant)
             else {
