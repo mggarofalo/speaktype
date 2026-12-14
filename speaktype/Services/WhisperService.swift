@@ -428,6 +428,34 @@ class WhisperService {
         }
     }
 
+    /// Only whisper.cpp takes PCM directly; WhisperKit still reads the file.
+    var acceptsCapturedSamples: Bool { engineSelector() == .whispercpp }
+
+    /// Shortest audio worth decoding. Below this whisper.cpp emits nothing.
+    static let minimumSampleCount = Int(CapturedPCM.sampleRate / 10)
+
+    /// Transcribes 16 kHz mono PCM captured in memory (whisper.cpp only),
+    /// skipping the WAV finalise → reopen → decode round trip. Too little
+    /// audio returns an empty transcript, which callers show as silence.
+    func transcribe(samples: [Float], language: String = "auto") async throws -> String {
+        guard let activeModelKey,
+            activeModelKey.engine == .whispercpp,
+            engineSelector() == .whispercpp,
+            isLoaded(activeModelKey)
+        else {
+            throw TranscriptionError.notInitialized
+        }
+        guard samples.count >= Self.minimumSampleCount else { return "" }
+
+        return try await transcribeWithCpp { engine in
+            try await engine.transcribe(
+                samples: samples, language: language,
+                noContext: WhisperCppTuning.noContext,
+                entropyThreshold: WhisperCppTuning.entropyThreshold,
+                temperatureIncrement: WhisperCppTuning.temperatureIncrement)
+        }
+    }
+
     /// Runs one whisper.cpp decode and publishes its state and detected language.
     private func transcribeWithCpp(
         _ decode: (WhisperCppEngine) async throws -> TranscriptionOutput
