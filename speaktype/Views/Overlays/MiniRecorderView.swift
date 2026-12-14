@@ -662,19 +662,15 @@ struct MiniRecorderView: View {
                 return
             }
 
-            let duration = await getAudioDuration(url: url)
+            // Read what the history entry needs before delivering: once
+            // `isProcessing` clears, the next dictation may change both.
             let modelName =
                 AIModel.availableModels.first(where: { $0.variant == selectedModel })?.name
                 ?? selectedModel
-            HistoryService.shared.addItem(
-                transcript: text,
-                duration: duration,
-                audioFileURL: url,
-                modelUsed: modelName,
-                transcriptionTime: nil,
-                detectedLanguage: whisperService.lastDetectedLanguage
-            )
+            let detectedLanguage = whisperService.lastDetectedLanguage
 
+            // Deliver first. History bookkeeping (reading the duration back
+            // from disk, queueing the write) must not delay the paste.
             debugLog("Calling onCommit...")
             await MainActor.run {
                 if !cancelCommit {
@@ -688,6 +684,16 @@ struct MiniRecorderView: View {
                     onCancel?()
                 }
             }
+
+            let duration = await getAudioDuration(url: url)
+            HistoryService.shared.addItem(
+                transcript: text,
+                duration: duration,
+                audioFileURL: url,
+                modelUsed: modelName,
+                transcriptionTime: nil,
+                detectedLanguage: detectedLanguage
+            )
             debugLog("onCommit called successfully")
         } catch {
             debugLog("Error: \(error.localizedDescription)")
