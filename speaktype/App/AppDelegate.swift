@@ -1,5 +1,6 @@
 import Combine
 import KeyboardShortcuts
+import OSLog
 import ServiceManagement
 import SwiftUI
 
@@ -26,6 +27,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         miniRecorderController = MiniRecorderWindowController()
 
+        // The recorder panel is built on the first hotkey press, so without
+        // this the model would only start loading then and a short first
+        // dictation would wait for it: about half a second normally, about 8 s
+        // on the first launch after an install while Metal compiles
+        // whisper.cpp's shader library.
+        //
+        // Not when this process is hosting the unit tests: they would load the
+        // owner's real model on every run, and the test host exits without
+        // `applicationShouldTerminate`, which is what frees the whisper.cpp
+        // context before ggml's Metal teardown asserts on it.
+        if !Self.isHostingUnitTests {
+            ModelPreload.start { message in
+                AppLogger.transcription.info("Launch preload: \(message, privacy: .public)")
+            }
+        }
+
         // Setup dynamic hotkey monitoring based on user selection
         setupHotkeyMonitoring()
 
@@ -37,6 +54,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.showUpdateWindow()
             }
             .store(in: &cancellables)
+    }
+
+    private static var isHostingUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
