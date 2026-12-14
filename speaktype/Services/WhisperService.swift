@@ -374,8 +374,6 @@ class WhisperService {
             guard FileManager.default.fileExists(atPath: audioFile.path) else {
                 throw TranscriptionError.fileNotFound
             }
-            isTranscribing = true
-            defer { isTranscribing = false }
             // noContext: true — the engine reuses one persistent WhisperCPPContext
             // across recordings, and whisper.cpp's no_context=false default seeds
             // each whisper_full call's decoder prompt from the PREVIOUS call's
@@ -386,13 +384,13 @@ class WhisperService {
             // distinct clips). Clearing prompt_past per recording fixes it without
             // affecting within-clip cross-window coherence, which depends only on
             // tokens decoded inside the current call, not on no_context.
-            let output = try await cppEngine.transcribe(
-                audioFile: audioFile, language: language,
-                noContext: WhisperCppTuning.noContext,
-                entropyThreshold: WhisperCppTuning.entropyThreshold,
-                temperatureIncrement: WhisperCppTuning.temperatureIncrement)
-            lastDetectedLanguage = output.languageCode
-            return output.text
+            return try await transcribeWithCpp { engine in
+                try await engine.transcribe(
+                    audioFile: audioFile, language: language,
+                    noContext: WhisperCppTuning.noContext,
+                    entropyThreshold: WhisperCppTuning.entropyThreshold,
+                    temperatureIncrement: WhisperCppTuning.temperatureIncrement)
+            }
         }
 
         guard let pipe = pipe else {
@@ -430,30 +428,43 @@ class WhisperService {
         }
     }
 
-    /// Transcribe a background audio chunk without affecting the global `isTranscribing` flag.
-    /// Chunk files are automatically deleted after transcription.
-    func transcribeChunk(audioFile: URL, language: String = "auto") async throws -> String {
-        guard let pipe = pipe, isInitialized else {
+    /// Only whisper.cpp takes PCM directly; WhisperKit still reads the file.
+    var acceptsCapturedSamples: Bool { engineSelector() == .whispercpp }
+
+    /// Shortest audio worth decoding. Below this whisper.cpp emits nothing.
+    static let minimumSampleCount = Int(CapturedPCM.sampleRate / 10)
+
+    /// Transcribes 16 kHz mono PCM captured in memory (whisper.cpp only),
+    /// skipping the WAV finalise → reopen → decode round trip. Too little
+    /// audio returns an empty transcript, which callers show as silence.
+    func transcribe(samples: [Float], language: String = "auto") async throws -> String {
+        guard let activeModelKey,
+            activeModelKey.engine == .whispercpp,
+            engineSelector() == .whispercpp,
+            isLoaded(activeModelKey)
+        else {
             throw TranscriptionError.notInitialized
         }
+        guard samples.count >= Self.minimumSampleCount else { return "" }
 
-        guard FileManager.default.fileExists(atPath: audioFile.path) else {
-            // Chunk file may have been cleaned up already - return empty gracefully
-            return ""
+        return try await transcribeWithCpp { engine in
+            try await engine.transcribe(
+                samples: samples, language: language,
+                noContext: WhisperCppTuning.noContext,
+                entropyThreshold: WhisperCppTuning.entropyThreshold,
+                temperatureIncrement: WhisperCppTuning.temperatureIncrement)
         }
+    }
 
-        print("🔪 Chunk transcription started: \(audioFile.lastPathComponent)")
-
-        let results = try await pipe.transcribe(
-            audioPath: audioFile.path,
-            decodeOptions: decodingOptions(for: language)
-        )
-        let text = Self.normalizedTranscription(from: results.map { $0.text }.joined(separator: " "))
-
-        print("🔪 Chunk done: \(text.prefix(40))...")
-        // Clean up temp chunk file after transcription
-        try? FileManager.default.removeItem(at: audioFile)
-        return text
+    /// Runs one whisper.cpp decode and publishes its state and detected language.
+    private func transcribeWithCpp(
+        _ decode: (WhisperCppEngine) async throws -> TranscriptionOutput
+    ) async throws -> String {
+        isTranscribing = true
+        defer { isTranscribing = false }
+        let output = try await decode(cppEngine)
+        lastDetectedLanguage = output.languageCode
+        return output.text
     }
 
     private func decodingOptions(for language: String) -> DecodingOptions {

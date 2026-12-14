@@ -538,11 +538,11 @@ struct MiniRecorderView: View {
         isListening = false
         isProcessing = true
         TranscriptionLifecycle.shared.perform {
-            let url = await audioRecorder.stopRecording()
-            debugLog("stopRecording returned: \(url?.absoluteString ?? "nil")")
+            let recording = await stopCapture()
+            debugLog("Recording stopped: \(recording == nil ? "nothing captured" : "ok")")
 
-            guard let url = url else {
-                debugLog("No recording URL, cancelling")
+            guard let recording else {
+                debugLog("No recording, cancelling")
                 await MainActor.run {
                     isListening = false
                     isProcessing = false
@@ -557,10 +557,24 @@ struct MiniRecorderView: View {
                 statusMessage = "Transcribing..."
             }
 
-            // Always use the final full-recording transcription for committed output.
-            // Chunk stitching caused repeated phrases at boundaries across languages.
-            await processRecording(url: url)
+            // Always transcribe the full recording in one pass: stitching
+            // separately decoded segments repeated phrases at the boundaries.
+            await processRecording(recording)
         }
+    }
+
+    /// A stopped recording: in-memory audio when the engine can take it (so
+    /// nothing waits on the file), otherwise the finalised WAV.
+    private enum StoppedRecording {
+        case captured(AudioRecordingService.CapturedRecording)
+        case file(URL)
+    }
+
+    private func stopCapture() async -> StoppedRecording? {
+        if whisperService.acceptsCapturedSamples {
+            return await audioRecorder.stopRecordingCapturingSamples().map { .captured($0) }
+        }
+        return await audioRecorder.stopRecording().map { .file($0) }
     }
 
     private func handleEscape() {
@@ -573,7 +587,7 @@ struct MiniRecorderView: View {
             isListening = false
             isProcessing = true
             TranscriptionLifecycle.shared.perform {
-                let url = await audioRecorder.stopRecording()
+                let recording = await stopCapture()
 
                 await MainActor.run {
                     isListening = false
@@ -581,9 +595,9 @@ struct MiniRecorderView: View {
                     statusMessage = "Stopping transcription..."
                 }
 
-                if let url = url {
+                if let recording {
                     // Let it process in the background and save to history, but don't commit to UI
-                    await processRecording(url: url)
+                    await processRecording(recording)
                 } else {
                     await MainActor.run {
                         onCancel?()
@@ -623,8 +637,8 @@ struct MiniRecorderView: View {
         "[\(date)] [t=\(String(format: "%.3f", uptime))] \(message)\n"
     }
 
-    private func processRecording(url: URL) async {
-        debugLog("processRecording started with url: \(url.lastPathComponent)")
+    private func processRecording(_ recording: StoppedRecording) async {
+        debugLog("processRecording started")
         do {
             // Ensure model is loaded before transcribing
             if !whisperService.isReadyToTranscribe(variant: selectedModel) {
@@ -653,9 +667,15 @@ struct MiniRecorderView: View {
             if !cancelCommit {
                 await MainActor.run { statusMessage = "Transcribing..." }
             }
-            let text = try await whisperService.transcribe(
-                audioFile: url,
-                language: LanguagePreferences.effectiveLanguage(forModel: selectedModel))
+            let language = LanguagePreferences.effectiveLanguage(forModel: selectedModel)
+            let text: String
+            switch recording {
+            case .captured(let captured):
+                text = try await whisperService.transcribe(
+                    samples: captured.samples, language: language)
+            case .file(let url):
+                text = try await whisperService.transcribe(audioFile: url, language: language)
+            }
             debugLog("Transcription result: \(text.prefix(50))...")
 
             guard !text.isEmpty else {
@@ -693,11 +713,20 @@ struct MiniRecorderView: View {
                 }
             }
 
-            let duration = await getAudioDuration(url: url)
+            let duration: TimeInterval
+            let audioFileURL: URL?
+            switch recording {
+            case .captured(let captured):
+                duration = captured.duration
+                audioFileURL = await captured.file.value
+            case .file(let url):
+                duration = await getAudioDuration(url: url)
+                audioFileURL = url
+            }
             HistoryService.shared.addItem(
                 transcript: text,
                 duration: duration,
-                audioFileURL: url,
+                audioFileURL: audioFileURL,
                 modelUsed: modelName,
                 transcriptionTime: nil,
                 detectedLanguage: detectedLanguage

@@ -6,10 +6,6 @@ import Foundation
 class AudioRecordingService: NSObject, ObservableObject {
     static let shared = AudioRecordingService()  // Shared instance for settings/dashboard sync
 
-    // Chunk publisher: emits the URL of each completed ~4-second audio chunk while recording
-    let chunkPublisher = PassthroughSubject<URL, Never>()
-    static let chunkDuration: TimeInterval = 4.0
-
     @Published var isRecording = false
     @Published var audioLevel: Float = 0.0
     @Published var audioFrequency: Float = 0.0  // Normalized 0...1 representation of pitch
@@ -36,18 +32,14 @@ class AudioRecordingService: NSObject, ObservableObject {
     private var setupTask: Task<Void, Never>?
     private var isStopping = false  // Flag to prevent appending during stop
 
-    // MARK: - Chunking state
-    private var chunkAssetWriter: AVAssetWriter?
-    private var chunkAssetWriterInput: AVAssetWriterInput?
-    private var chunkIsSessionStarted = false
-    private var chunkStartTime: Date?
-    private var chunkFileURL: URL?
-    private var isRotatingChunk = false  // Prevents concurrent rotations
-    private var shouldDiscardCurrentRecordingOutput = false
+    /// The current (or most recent) recording's audio in memory, readable
+    /// while the recording is still running. Replaced when a recording starts.
+    private(set) var currentCapture: CapturedPCM?
+
 
     private let audioQueue = DispatchQueue(label: "com.speaktype.audioQueue")
 
-    /// Validates a finished recording/chunk file: the writer (when provided) must have
+    /// Validates a finished recording file: the writer (when provided) must have
     /// completed, the file must exist on disk, and AVAudioFile must be able to open it.
     /// Static and writer-optional so the file checks are unit-testable with temp files.
     static func validatedAudioFileURL(
@@ -101,15 +93,6 @@ class AudioRecordingService: NSObject, ObservableObject {
         assetWriterInput = nil
         currentFileURL = nil
         isSessionStarted = false
-    }
-
-    private func resetChunkWriterState() {
-        chunkAssetWriter = nil
-        chunkAssetWriterInput = nil
-        chunkIsSessionStarted = false
-        chunkStartTime = nil
-        chunkFileURL = nil
-        isRotatingChunk = false
     }
 
     override init() {
@@ -220,8 +203,6 @@ class AudioRecordingService: NSObject, ObservableObject {
             guard let session = self.captureSession, !session.isRunning else { return }
             print("🎤 Pre-warming audio capture session...")
             session.startRunning()
-            // Give it a moment to fully initialize
-            Thread.sleep(forTimeInterval: 0.3)
             print("🎤 Audio capture session ready")
         }
     }
@@ -234,9 +215,9 @@ class AudioRecordingService: NSObject, ObservableObject {
 
         // 1. Reset flags and stale writer state before any new samples arrive.
         isStopping = false
-        shouldDiscardCurrentRecordingOutput = false
         resetMainWriterState()
-        resetChunkWriterState()
+        // In place before the session starts, so no delivered buffer is missed.
+        currentCapture = CapturedPCM()
         isRecording = true
 
         // 2. Wrap setup in a Task so stopRecording can wait for it
@@ -246,9 +227,9 @@ class AudioRecordingService: NSObject, ObservableObject {
                 audioQueue.async {
                     if self.captureSession?.isRunning != true {
                         print("🎤 Starting capture session...")
+                        // Blocks until the session is live; buffers are kept
+                        // from the first one it delivers.
                         self.captureSession?.startRunning()
-                        // Wait for session to be ready
-                        Thread.sleep(forTimeInterval: 0.3)
                         print("🎤 Capture session started")
                     }
                     continuation.resume()
@@ -305,7 +286,6 @@ class AudioRecordingService: NSObject, ObservableObject {
         _ = await setupTask?.value
 
         guard isRecording, let url = currentFileURL else { return nil }
-        shouldDiscardCurrentRecordingOutput = discardOutput
 
         // Ensure minimum recording duration to prevent empty/corrupted WAV files
         if let startTime = currentFileURL?.path.components(separatedBy: "-").last?
@@ -318,6 +298,40 @@ class AudioRecordingService: NSObject, ObservableObject {
             }
         }
 
+        markStopped()
+        let writer = await detachWriter(finishing: currentCapture)
+        return await finalize(writer, url: url, discard: discardOutput)
+    }
+
+    /// A stopped recording whose audio is already in memory. The WAV is still
+    /// written and checked, but nothing on the transcription path waits for it.
+    struct CapturedRecording {
+        /// 16 kHz mono Float PCM, ready for whisper.cpp.
+        let samples: [Float]
+        /// Resolves to the recording file, or nil when it failed the file check.
+        let file: Task<URL?, Never>
+
+        var duration: TimeInterval { Double(samples.count) / CapturedPCM.sampleRate }
+    }
+
+    /// Stops capturing and returns the audio at once. Finalising the file and
+    /// idling the microphone carry on in the background, and there is no
+    /// minimum-length wait: the caller decides what too little audio means.
+    func stopRecordingCapturingSamples() async -> CapturedRecording? {
+        _ = await setupTask?.value
+
+        guard isRecording, let url = currentFileURL, let capture = currentCapture else {
+            return nil
+        }
+
+        markStopped()
+        let writer = await detachWriter(finishing: capture)
+        return CapturedRecording(
+            samples: capture.samples(),
+            file: Task { await self.finalize(writer, url: url, discard: false) })
+    }
+
+    private func markStopped() {
         // Set stopping flag BEFORE anything else to prevent race conditions
         isStopping = true
         isRecording = false  // Stop capturing new frames immediately
@@ -325,77 +339,71 @@ class AudioRecordingService: NSObject, ObservableObject {
             self.audioLevel = 0.0
             self.audioFrequency = 0.0
         }
+    }
 
-        return await withCheckedContinuation { continuation in
+    /// A stopped recording's file writer, taken off the service.
+    private struct DetachedWriter {
+        let writer: AVAssetWriter
+        let input: AVAssetWriterInput?
+    }
+
+    /// Takes the writer off the service and closes the in-memory capture. It
+    /// hops through `audioQueue`, so every buffer delivered before the stop has
+    /// been handled by the time it returns.
+    private func detachWriter(finishing capture: CapturedPCM?) async -> DetachedWriter? {
+        await withCheckedContinuation { continuation in
             audioQueue.async {
-                // --- Finalize the last in-flight chunk ---
-                let finishGroup = DispatchGroup()
-                var finalizedRecordingURL: URL?
-                let discardOutput = self.shouldDiscardCurrentRecordingOutput
-
-                if let lastChunkInput = self.chunkAssetWriterInput,
-                    let lastChunkWriter = self.chunkAssetWriter,
-                    let lastChunkURL = self.chunkFileURL,
-                    self.chunkIsSessionStarted
-                {
-                    self.resetChunkWriterState()
-
-                    finishGroup.enter()
-                    lastChunkInput.markAsFinished()
-                    lastChunkWriter.finishWriting {
-                        self.audioQueue.async {
-                            if discardOutput {
-                                try? FileManager.default.removeItem(at: lastChunkURL)
-                            } else if let validChunkURL = Self.validatedAudioFileURL(
-                                at: lastChunkURL,
-                                writer: lastChunkWriter,
-                                label: "Final chunk"
-                            ) {
-                                print("🔪 Final chunk saved: \(validChunkURL.lastPathComponent)")
-                                self.chunkPublisher.send(validChunkURL)
-                            } else {
-                                try? FileManager.default.removeItem(at: lastChunkURL)
-                            }
-                            finishGroup.leave()
-                        }
-                    }
+                let detached = self.assetWriter.map {
+                    DetachedWriter(writer: $0, input: self.assetWriterInput)
                 }
-
-                // --- Finalize main (full) recording ---
-                let writer = self.assetWriter
-                let writerInput = self.assetWriterInput
+                // The last append has happened; release the resampler's tail.
+                capture?.finish()
                 self.resetMainWriterState()
+                continuation.resume(returning: detached)
+            }
+        }
+    }
 
-                if let writer {
-                    finishGroup.enter()
-                    writerInput?.markAsFinished()
-                    writer.finishWriting {
-                        self.audioQueue.async {
-                            if discardOutput {
-                                try? FileManager.default.removeItem(at: url)
-                            } else {
-                                finalizedRecordingURL = Self.validatedAudioFileURL(
-                                    at: url,
-                                    writer: writer,
-                                    label: "Recording"
-                                )
-                                if let finalizedRecordingURL {
-                                    print("Recording finished saving to \(finalizedRecordingURL.path)")
-                                } else {
-                                    try? FileManager.default.removeItem(at: url)
-                                }
-                            }
-                            finishGroup.leave()
-                        }
+    /// Finishes the detached writer, checks (or discards) its file, and idles
+    /// the microphone. Returns the recording's URL when the file is usable.
+    private func finalize(_ detached: DetachedWriter?, url: URL, discard: Bool) async -> URL? {
+        await withCheckedContinuation { continuation in
+            audioQueue.async {
+                func finish(_ finalizedRecordingURL: URL?) {
+                    // Keep microphone fully idle outside active recordings —
+                    // unless the next recording began while this one finalised.
+                    if !self.isRecording {
+                        self.captureSession?.stopRunning()
+                        self.isStopping = false
                     }
+                    continuation.resume(returning: finalizedRecordingURL)
                 }
 
-                finishGroup.notify(queue: self.audioQueue) {
-                    // Keep microphone fully idle outside active recordings.
-                    self.captureSession?.stopRunning()
-                    self.isStopping = false
-                    self.shouldDiscardCurrentRecordingOutput = false
-                    continuation.resume(returning: finalizedRecordingURL)
+                guard let detached else {
+                    finish(nil)
+                    return
+                }
+
+                detached.input?.markAsFinished()
+                detached.writer.finishWriting {
+                    self.audioQueue.async {
+                        var finalizedRecordingURL: URL?
+                        if discard {
+                            try? FileManager.default.removeItem(at: url)
+                        } else {
+                            finalizedRecordingURL = Self.validatedAudioFileURL(
+                                at: url,
+                                writer: detached.writer,
+                                label: "Recording"
+                            )
+                            if let finalizedRecordingURL {
+                                print("Recording finished saving to \(finalizedRecordingURL.path)")
+                            } else {
+                                try? FileManager.default.removeItem(at: url)
+                            }
+                        }
+                        finish(finalizedRecordingURL)
+                    }
                 }
             }
         }
@@ -432,24 +440,6 @@ class AudioRecordingService: NSObject, ObservableObject {
         return recordingsDir
     }
 
-    private func getChunksDirectory() -> URL {
-        let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        )[0]
-
-        let chunksDir =
-            appSupport
-            .appendingPathComponent("SpeakType")
-            .appendingPathComponent("Chunks")
-
-        try? FileManager.default.createDirectory(
-            at: chunksDir,
-            withIntermediateDirectories: true
-        )
-
-        return chunksDir
-    }
 }
 
 extension AudioRecordingService: AVCaptureAudioDataOutputSampleBufferDelegate {
@@ -464,6 +454,7 @@ extension AudioRecordingService: AVCaptureAudioDataOutputSampleBufferDelegate {
 
         // Don't append if we're stopping - prevents race condition crash
         guard !isStopping else { return }
+        currentCapture?.append(sampleBuffer)
         guard let writer = assetWriter, let input = assetWriterInput else { return }
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
@@ -478,122 +469,6 @@ extension AudioRecordingService: AVCaptureAudioDataOutputSampleBufferDelegate {
             if input.isReadyForMoreMediaData {
                 guard !isStopping else { return }
                 input.append(sampleBuffer)
-            }
-        }
-
-        // --- Chunk writer (background segments) ---
-        appendToChunk(sampleBuffer: sampleBuffer, pts: pts)
-    }
-
-    // MARK: - Chunk Writer Helpers (audioQueue)
-
-    private func appendToChunk(sampleBuffer: CMSampleBuffer, pts: CMTime) {
-        guard !isStopping else { return }
-
-        // Initialize first chunk on first buffer
-        if chunkAssetWriter == nil {
-            startNewChunkWriter(startingAt: pts)
-        }
-
-        guard let cw = chunkAssetWriter, let ci = chunkAssetWriterInput,
-            cw.status == .writing
-        else { return }
-
-        if !chunkIsSessionStarted {
-            cw.startSession(atSourceTime: pts)
-            chunkIsSessionStarted = true
-            chunkStartTime = Date()
-        }
-
-        if ci.isReadyForMoreMediaData {
-            guard !isStopping else { return }
-            ci.append(sampleBuffer)
-        }
-
-        // Rotate chunk after chunkDuration seconds
-        guard
-            Self.shouldRotateChunk(
-                chunkStartTime: chunkStartTime,
-                now: Date(),
-                isRotatingChunk: isRotatingChunk
-            )
-        else { return }
-
-        rotateChunk(nextStartPTS: pts)
-    }
-
-    /// Pure rotation decision: rotate once the in-flight chunk has been open for
-    /// `chunkDuration` or longer. A nil `chunkStartTime` means no chunk session has
-    /// started yet (the writer is created lazily on the first buffer), so there is
-    /// nothing to rotate. `isRotatingChunk` is the re-entrancy guard.
-    static func shouldRotateChunk(
-        chunkStartTime: Date?,
-        now: Date,
-        isRotatingChunk: Bool,
-        chunkDuration: TimeInterval = AudioRecordingService.chunkDuration
-    ) -> Bool {
-        guard !isRotatingChunk, let start = chunkStartTime else { return false }
-        return now.timeIntervalSince(start) >= chunkDuration
-    }
-
-    private func startNewChunkWriter(startingAt pts: CMTime) {
-        let url = getChunksDirectory().appendingPathComponent(
-            "chunk-\(Date().timeIntervalSince1970).wav")
-        chunkFileURL = url
-
-        guard let cw = try? AVAssetWriter(outputURL: url, fileType: .wav) else { return }
-
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatLinearPCM,
-            AVSampleRateKey: 16000.0,
-            AVNumberOfChannelsKey: 1,
-            AVLinearPCMBitDepthKey: 16,
-            AVLinearPCMIsFloatKey: false,
-            AVLinearPCMIsBigEndianKey: false,
-            AVLinearPCMIsNonInterleaved: false,
-        ]
-        let ci = AVAssetWriterInput(mediaType: .audio, outputSettings: settings)
-        ci.expectsMediaDataInRealTime = true
-
-        if cw.canAdd(ci) { cw.add(ci) }
-        cw.startWriting()
-
-        chunkAssetWriter = cw
-        chunkAssetWriterInput = ci
-        chunkIsSessionStarted = false
-    }
-
-    private func rotateChunk(nextStartPTS: CMTime) {
-        isRotatingChunk = true
-
-        guard let oldWriter = chunkAssetWriter,
-            let oldInput = chunkAssetWriterInput,
-            let finishedURL = chunkFileURL
-        else {
-            isRotatingChunk = false
-            return
-        }
-
-        // Detach before finishing so new samples go to the fresh writer
-        chunkAssetWriter = nil
-        chunkAssetWriterInput = nil
-        chunkIsSessionStarted = false
-        chunkStartTime = nil
-        chunkFileURL = nil
-
-        // Spin up the next chunk immediately so no audio is lost
-        startNewChunkWriter(startingAt: nextStartPTS)
-        isRotatingChunk = false
-
-        // Finish the old writer asynchronously
-        oldInput.markAsFinished()
-        oldWriter.finishWriting { [weak self] in
-            guard let self = self else { return }
-            if self.shouldDiscardCurrentRecordingOutput {
-                try? FileManager.default.removeItem(at: finishedURL)
-            } else {
-                print("🔪 Chunk saved: \(finishedURL.lastPathComponent)")
-                self.chunkPublisher.send(finishedURL)
             }
         }
     }
