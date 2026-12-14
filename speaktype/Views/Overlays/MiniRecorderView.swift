@@ -388,20 +388,7 @@ struct MiniRecorderView: View {
         // Pre-warm the audio capture session for instant first recording
         audioRecorder.prewarmSession()
 
-        guard !selectedModel.isEmpty else {
-            debugLog("No model selected - skipping initialization")
-            return
-        }
-
-        TranscriptionLifecycle.shared.perform {
-            debugLog("Initializing WhisperService with model: \(selectedModel)")
-            do {
-                try await whisperService.loadModel(variant: selectedModel)
-                debugLog("Model preloaded successfully")
-            } catch {
-                debugLog("Model preload failed: \(error.localizedDescription)")
-            }
-        }
+        ModelPreload.start(service: whisperService) { debugLog($0) }
     }
 
     private func handleHotkeyTrigger() {
