@@ -128,57 +128,6 @@ final class AudioRecordingDeviceSelectionTests: XCTestCase {
     }
 }
 
-// MARK: - Chunk rotation decision (pure)
-
-@MainActor
-final class AudioRecordingChunkRotationTests: XCTestCase {
-
-    private let chunkStart = Date(timeIntervalSinceReferenceDate: 1000)
-
-    func testShouldNotRotateBeforeChunkDuration() {
-        XCTAssertFalse(
-            AudioRecordingService.shouldRotateChunk(
-                chunkStartTime: chunkStart,
-                now: chunkStart.addingTimeInterval(3.999),
-                isRotatingChunk: false
-            )
-        )
-    }
-
-    func testShouldRotateAtExactlyChunkDuration() {
-        // The guard is `>=`, so the 4.0s boundary itself rotates.
-        XCTAssertTrue(
-            AudioRecordingService.shouldRotateChunk(
-                chunkStartTime: chunkStart,
-                now: chunkStart.addingTimeInterval(AudioRecordingService.chunkDuration),
-                isRotatingChunk: false
-            )
-        )
-    }
-
-    func testShouldNotRotateWhenNoChunkSessionHasStarted() {
-        // nil start = the chunk writer hasn't begun a session yet; appendToChunk
-        // starts a new writer instead of rotating.
-        XCTAssertFalse(
-            AudioRecordingService.shouldRotateChunk(
-                chunkStartTime: nil,
-                now: chunkStart.addingTimeInterval(10),
-                isRotatingChunk: false
-            )
-        )
-    }
-
-    func testShouldNotRotateWhileRotationIsInFlight() {
-        XCTAssertFalse(
-            AudioRecordingService.shouldRotateChunk(
-                chunkStartTime: chunkStart,
-                now: chunkStart.addingTimeInterval(10),
-                isRotatingChunk: true
-            )
-        )
-    }
-}
-
 // MARK: - Audio metrics DSP (pure)
 
 @MainActor

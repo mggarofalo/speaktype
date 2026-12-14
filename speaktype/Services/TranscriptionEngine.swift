@@ -34,9 +34,6 @@ struct TranscriptionOutput: Equatable, Sendable {
 /// The transcription surface every engine implements. Mirrors the API the
 /// SwiftUI views already call on `WhisperService.shared`, so a future engine
 /// can be swapped in without touching callers.
-///
-/// `transcribeChunk` is intentionally excluded — it is an unused streaming stub
-/// and not part of the live call path.
 protocol TranscriptionEngine: AnyObject {
     var isInitialized: Bool { get }
     var isLoading: Bool { get }

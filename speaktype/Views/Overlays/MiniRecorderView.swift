@@ -557,8 +557,8 @@ struct MiniRecorderView: View {
                 statusMessage = "Transcribing..."
             }
 
-            // Always use the final full-recording transcription for committed output.
-            // Chunk stitching caused repeated phrases at boundaries across languages.
+            // Always transcribe the full recording in one pass: stitching
+            // separately decoded segments repeated phrases at the boundaries.
             await processRecording(url: url)
         }
     }
