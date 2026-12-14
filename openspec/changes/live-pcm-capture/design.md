@@ -6,6 +6,8 @@
 
 - Write side: `append(_: CMSampleBuffer)` and `append(_: AVAudioPCMBuffer)`. An `AVAudioConverter` resamples and downmixes from whatever the device delivers; it is rebuilt if the device format changes mid-recording.
 - Read side: `sampleCount`, `duration`, `samples()` and `samples(from:)` for incremental readers.
+- `finish()` drains what the resampler is still holding (about 70 ms at 44.1 kHz, a few samples at 48 kHz). The recorder calls it on the capture queue when a recording stops; a live reader lags by that tail until then.
+- Multi-channel input is averaged to mono. `AVAudioConverter`'s own channel reduction keeps only the first channel.
 
 `AudioRecordingService` (main actor) creates a fresh `CapturedPCM` synchronously in `startRecording`, before the capture session is started, and exposes it as `currentCapture` until the next recording starts. This is the seam later changes read live audio from; they depend on `CapturedPCM`'s read side, not on the recorder's internals.
 
