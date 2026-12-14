@@ -26,6 +26,8 @@ The alternative was to copy the five lines from `MiniRecorderView` into `AppDele
 
 **The panel keeps calling it.** `MiniRecorderView.initializedService()` calls `ModelPreload.start` with its flow-log closure. This is the retry when the launch load failed, for example because the model was not downloaded yet at launch.
 
+**No launch load in the unit-test host.** The unit tests run inside the app, so the app delegate's launch code runs on every `make test-unit`. `AppDelegate` skips the launch load when `XCTestConfigurationFilePath` is set. Otherwise each test run would load the owner's real model, and the host would exit without `applicationShouldTerminate`, which is what frees the whisper.cpp context before ggml's Metal teardown asserts (AGENTS.md, "Free the context before the process exits").
+
 ## Risks / Trade-offs
 
 - Memory is held from launch → accepted; it was already held from the first dictation to quit, and loading on demand is the cost this change removes.
