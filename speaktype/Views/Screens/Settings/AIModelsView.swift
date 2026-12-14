@@ -7,7 +7,8 @@ struct AIModelsView: View {
     @StateObject private var downloadService = ModelManager.shared
     @AppStorage("selectedModelVariant") private var selectedModel: String = ""
     @State private var hasRefreshed = false
-    private let models = AIModel.availableModels
+    /// The selected engine's catalog: each engine lists only what it can run.
+    private var models: [AIModel] { AIModel.models(for: TranscriptionEngineSelection.current) }
 
     // MARK: - Computed Properties
 

@@ -51,7 +51,10 @@ class ModelManager: ObservableObject {
 
     /// The catalog service for the currently selected engine.
     var active: any ModelCatalogService {
-        TranscriptionEngineSelection.current == .whispercpp ? ggml : whisperKit
+        switch TranscriptionEngineSelection.current {
+        case .whispercpp: return ggml
+        case .whisperkit, .mlx: return whisperKit
+        }
     }
 
     var downloadProgress: [String: Double] { active.downloadProgress }
@@ -61,15 +64,17 @@ class ModelManager: ObservableObject {
     /// whisper.cpp checks its single model files directly. WhisperKit builds an
     /// asynchronous inventory the first time its lazy catalog is used.
     var isActiveInventoryReady: Bool {
-        TranscriptionEngineSelection.current == .whispercpp || whisperKit.isInventoryReady
+        switch TranscriptionEngineSelection.current {
+        case .whispercpp: return true
+        case .whisperkit, .mlx: return whisperKit.isInventoryReady
+        }
     }
 
     func ensureActiveInventoryReady() async {
-        guard TranscriptionEngineSelection.current == .whisperkit else {
-            return
+        switch TranscriptionEngineSelection.current {
+        case .whispercpp, .mlx: return
+        case .whisperkit: await whisperKit.ensureInventoryReady()
         }
-
-        await whisperKit.ensureInventoryReady()
     }
 
     /// Whether `variant` is present on disk for the *currently selected* engine.
@@ -85,21 +90,23 @@ class ModelManager: ObservableObject {
         guard !variant.isEmpty else {
             return false
         }
-
-        if TranscriptionEngineSelection.current == .whispercpp {
+        switch TranscriptionEngineSelection.current {
+        case .whispercpp:
             return WhisperCppModelStorage.isDownloaded(variant: variant)
+        case .whisperkit, .mlx:
+            return (whisperKit.downloadProgress[variant] ?? 0) >= 1.0
         }
-        return (whisperKit.downloadProgress[variant] ?? 0) >= 1.0
     }
 
     /// Whether any model is available for the currently selected engine.
     var hasAnyDownloadedModel: Bool {
-        if TranscriptionEngineSelection.current == .whispercpp {
-            return AIModel.availableModels.contains {
-                WhisperCppModelStorage.isDownloaded(variant: $0.variant)
-            }
+        let engine = TranscriptionEngineSelection.current
+        switch engine {
+        case .whispercpp:
+            return AIModel.models(for: engine).contains { isDownloaded(variant: $0.variant) }
+        case .whisperkit, .mlx:
+            return whisperKit.downloadProgress.values.contains { $0 >= 1.0 }
         }
-        return whisperKit.downloadProgress.values.contains { $0 >= 1.0 }
     }
 
     func refreshDownloadedModels() async { await active.refreshDownloadedModels() }

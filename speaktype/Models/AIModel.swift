@@ -4,6 +4,9 @@ struct AIModel: Identifiable, Equatable {
     let id = UUID()
     let name: String
     let variant: String
+    /// Whether the model can only emit English. A fact about the model, kept
+    /// with it, so the language UI never has to infer it from a name.
+    let isEnglishOnly: Bool
     let details: String
     let rating: String
     let size: String
@@ -24,20 +27,21 @@ struct AIModel: Identifiable, Equatable {
     /// twice as large for the smaller models, so showing `size` there
     /// understated the download by 2×.
     var displaySize: String {
-        TranscriptionEngineSelection.current == .whispercpp ? ggmlSize : size
-    }
-
-    var isEnglishOnly: Bool {
-        variant.hasSuffix(".en")
+        switch TranscriptionEngineSelection.current {
+        case .whispercpp: return ggmlSize
+        case .whisperkit, .mlx: return size
+        }
     }
 
     // Speed/Accuracy based on OpenAI Whisper benchmarks (WER on LibriSpeech test-clean)
     // Speed: relative performance on Apple Silicon (10 = fastest)
     // Accuracy: based on Word Error Rate (10 = ~2% WER, 5 = ~15% WER)
-    static let availableModels: [AIModel] = [
+    /// The Whisper models, runnable by both the whisper.cpp and WhisperKit engines.
+    static let whisperModels: [AIModel] = [
         AIModel(
             name: "Whisper Large v3 Turbo",
             variant: "openai_whisper-large-v3_turbo",
+            isEnglishOnly: false,
             details: "Multilingual • Best Accuracy • Optimized",
             rating: "Excellent",
             size: "1.6 GB",
@@ -52,6 +56,7 @@ struct AIModel: Identifiable, Equatable {
         AIModel(
             name: "Whisper Medium",
             variant: "openai_whisper-medium",
+            isEnglishOnly: false,
             details: "Multilingual • Balanced",
             rating: "Great",
             size: "1.5 GB",
@@ -66,6 +71,7 @@ struct AIModel: Identifiable, Equatable {
         AIModel(
             name: "Whisper Small",
             variant: "openai_whisper-small.en",
+            isEnglishOnly: true,
             details: "English-only • Great Balance",
             rating: "Recommended",
             size: "244 MB",
@@ -80,6 +86,7 @@ struct AIModel: Identifiable, Equatable {
         AIModel(
             name: "Whisper Base",
             variant: "openai_whisper-base.en",
+            isEnglishOnly: true,
             details: "English-only • Fast & Light",
             rating: "Good",
             size: "74 MB",
@@ -94,6 +101,7 @@ struct AIModel: Identifiable, Equatable {
         AIModel(
             name: "Whisper Tiny",
             variant: "openai_whisper-tiny",
+            isEnglishOnly: false,
             details: "Multilingual • Fastest",
             rating: "Basic",
             size: "39 MB",
@@ -107,22 +115,36 @@ struct AIModel: Identifiable, Equatable {
         ),
     ]
 
+    /// The models `engine` can run, in the order the picker lists them.
+    static func models(for engine: TranscriptionEngineKind) -> [AIModel] {
+        switch engine {
+        case .whispercpp, .whisperkit, .mlx: return whisperModels
+        }
+    }
+
+    /// Every model of every engine, for looking a variant up by id (history
+    /// rows keep the variant of whichever engine transcribed them).
+    static var allModels: [AIModel] { whisperModels }
+
     /// Returns the expected minimum size for a given model variant
     static func expectedSize(for variant: String) -> Int64 {
-        return availableModels.first(where: { $0.variant == variant })?.expectedSizeBytes
-            ?? 50_000_000
+        return model(for: variant)?.expectedSizeBytes ?? 50_000_000
     }
 
     /// Looks up a model by its canonical variant id.
     static func model(for variant: String) -> AIModel? {
-        availableModels.first(where: { $0.variant == variant })
+        allModels.first(where: { $0.variant == variant })
     }
 
-    /// Returns the best model recommended for this device's RAM
-    static func recommendedModel(forDeviceRAMGB ram: Int) -> AIModel {
+    /// Returns the best model of `engine` recommended for this device's RAM
+    static func recommendedModel(
+        forDeviceRAMGB ram: Int,
+        engine: TranscriptionEngineKind = TranscriptionEngineSelection.current
+    ) -> AIModel {
+        let models = models(for: engine)
         // Find the best (highest accuracy) model that fits in the device's RAM
-        return availableModels.first(where: { ram >= $0.minimumRAMGB })
-            ?? availableModels.last!  // Fallback to smallest
+        return models.first(where: { ram >= $0.minimumRAMGB })
+            ?? models.last!  // Fallback to smallest
     }
 
     /// Returns a warning string if this model may not work well on the device, nil otherwise

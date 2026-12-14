@@ -77,7 +77,7 @@ class ModelDownloadService: ObservableObject, ModelCatalogService {
         let startingRevision = catalogRevision
         let whisperKitPath = ModelStorage.whisperKitModelsURL
         let expectedSizes = Dictionary(
-            uniqueKeysWithValues: AIModel.availableModels.map { ($0.variant, $0.expectedSizeBytes) })
+            uniqueKeysWithValues: AIModel.whisperModels.map { ($0.variant, $0.expectedSizeBytes) })
         let fileSystem = fileSystem
 
         let foundModels = await Task.detached(priority: .utility) {

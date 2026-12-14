@@ -354,7 +354,7 @@ struct MiniRecorderView: View {
 
     @ViewBuilder
     private var modelSelectionMenu: some View {
-        ForEach(AIModel.availableModels) { model in
+        ForEach(AIModel.models(for: TranscriptionEngineSelection.current)) { model in
             Button {
                 let previousModel = selectedModel
                 selectedModel = model.variant
@@ -664,7 +664,7 @@ struct MiniRecorderView: View {
 
             let duration = await getAudioDuration(url: url)
             let modelName =
-                AIModel.availableModels.first(where: { $0.variant == selectedModel })?.name
+                AIModel.model(for: selectedModel)?.name
                 ?? selectedModel
             HistoryService.shared.addItem(
                 transcript: text,

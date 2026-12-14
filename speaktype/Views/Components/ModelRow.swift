@@ -423,7 +423,7 @@ private struct RatingDots: View {
 #Preview {
     VStack(spacing: 16) {
         ModelRow(
-            model: AIModel.availableModels[0],
+            model: AIModel.whisperModels[0],
             selectedModel: .constant("openai_whisper-base")
         )
     }

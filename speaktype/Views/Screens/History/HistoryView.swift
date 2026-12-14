@@ -334,7 +334,7 @@ struct HistoryView: View {
                 let start = Date()
                 let text = try await whisperService.transcribe(audioFile: audioURL, language: transcriptionLanguage)
                 let elapsed = Date().timeIntervalSince(start)
-                let modelName = AIModel.availableModels.first(where: { $0.variant == variant })?.name ?? variant
+                let modelName = AIModel.model(for: variant)?.name ?? variant
                 guard !WhisperService.normalizedTranscription(from: text).isEmpty else {
                     retranscribeError = "No speech was detected in the recording."
                     retranscribingItemID = nil

@@ -242,7 +242,7 @@ struct DashboardView: View {
                 }
                 let text = try await whisperService.transcribe(audioFile: url, language: transcriptionLanguage)
                 let duration = try await getAudioDuration(url: url)
-                let modelName = AIModel.availableModels.first(where: { $0.variant == variant })?.name ?? variant
+                let modelName = AIModel.model(for: variant)?.name ?? variant
                 // Enqueue before completing the tracked operation, not in a
                 // later DispatchQueue callback that termination could overtake.
                 historyService.addItem(transcript: text, duration: duration,

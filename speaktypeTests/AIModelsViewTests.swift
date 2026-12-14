@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class AIModelsViewTests: XCTestCase {
     func testReconciliationKeepsDownloadedCurrentSelection() {
-        let models = AIModel.availableModels
+        let models = AIModel.whisperModels
         let current = models[2].variant
 
         let result = AIModelsView.reconciledSelection(
@@ -17,7 +17,7 @@ final class AIModelsViewTests: XCTestCase {
     }
 
     func testReconciliationFallsBackInCatalogOrder() {
-        let models = AIModel.availableModels
+        let models = AIModel.whisperModels
         let downloaded = [models[1].variant, models[3].variant]
 
         let result = AIModelsView.reconciledSelection(
@@ -32,7 +32,7 @@ final class AIModelsViewTests: XCTestCase {
     func testReconciliationClearsMissingSelectionWhenNothingIsDownloaded() {
         let result = AIModelsView.reconciledSelection(
             current: "missing-model",
-            models: AIModel.availableModels,
+            models: AIModel.whisperModels,
             isDownloaded: { _ in false }
         )
 
@@ -40,11 +40,11 @@ final class AIModelsViewTests: XCTestCase {
     }
 
     func testReconciliationSelectsFirstDownloadedModelWhenSelectionIsEmpty() {
-        let firstModel = AIModel.availableModels[0]
+        let firstModel = AIModel.whisperModels[0]
 
         let result = AIModelsView.reconciledSelection(
             current: "",
-            models: AIModel.availableModels,
+            models: AIModel.whisperModels,
             isDownloaded: { $0 == firstModel.variant }
         )
 

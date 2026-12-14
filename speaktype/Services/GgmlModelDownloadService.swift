@@ -22,7 +22,7 @@ class GgmlModelDownloadService: ObservableObject, ModelCatalogService {
     nonisolated deinit {}
 
     func refreshDownloadedModels() async {
-        for model in AIModel.availableModels {
+        for model in AIModel.whisperModels {
             if WhisperCppModelStorage.isDownloaded(variant: model.variant) {
                 downloadProgress[model.variant] = 1.0
             } else if (downloadProgress[model.variant] ?? 0) >= 1.0 {

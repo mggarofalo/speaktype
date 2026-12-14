@@ -298,7 +298,7 @@ class WhisperService {
         print("🔄 Initializing WhisperKit with model: \(variant)...")
         print("💻 Device RAM: \(ramGB) GB")
 
-        if let model = AIModel.availableModels.first(where: { $0.variant == variant }),
+        if let model = AIModel.model(for: variant),
             ramGB < model.minimumRAMGB
         {
             print(
@@ -369,8 +369,8 @@ class WhisperService {
             throw TranscriptionError.notInitialized
         }
 
-        // whisper.cpp engine path (beta benchmarking).
-        if engine == .whispercpp {
+        switch engine {
+        case .whispercpp:
             guard FileManager.default.fileExists(atPath: audioFile.path) else {
                 throw TranscriptionError.fileNotFound
             }
@@ -393,8 +393,12 @@ class WhisperService {
                 temperatureIncrement: WhisperCppTuning.temperatureIncrement)
             lastDetectedLanguage = output.languageCode
             return output.text
+        case .whisperkit, .mlx:
+            return try await transcribeWithWhisperKit(audioFile: audioFile, language: language)
         }
+    }
 
+    private func transcribeWithWhisperKit(audioFile: URL, language: String) async throws -> String {
         guard let pipe = pipe else {
             throw TranscriptionError.notInitialized
         }
