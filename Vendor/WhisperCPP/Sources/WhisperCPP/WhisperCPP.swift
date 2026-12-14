@@ -29,6 +29,20 @@ public struct WhisperCPPResult: Sendable, Equatable {
     }
 }
 
+/// The spoken language whisper.cpp judges most likely for a stretch of audio,
+/// with the probability it gave that language.
+public struct WhisperCPPLanguageGuess: Sendable, Equatable {
+    /// ISO 639-1 code (e.g. "en").
+    public let languageCode: String
+    /// 0...1, the model's probability for `languageCode` among all languages.
+    public let probability: Float
+
+    public init(languageCode: String, probability: Float) {
+        self.languageCode = languageCode
+        self.probability = probability
+    }
+}
+
 /// Thin Swift wrapper over the whisper.cpp C API. Isolates all C interop so the
 /// app target deals only in Swift types. GPU (Metal) is on by default.
 public final class WhisperCPPContext {
@@ -68,6 +82,36 @@ public final class WhisperCPPContext {
         params.entropy_thold = entropyThreshold
         params.temperature_inc = temperatureIncrement
         return params
+    }
+
+    /// Identifies the spoken language of 16 kHz mono Float PCM samples without
+    /// transcribing them: one encoder pass and one decoder step. Returns nil
+    /// when whisper.cpp cannot name a language.
+    ///
+    /// This is the same detection `whisper_full` runs when `language` is nil,
+    /// so a later `transcribe` given this code skips that pass. It goes through
+    /// `whisper_lang_auto_detect` directly and never through
+    /// `params.detect_language` (see `makeParams`).
+    ///
+    /// It overwrites the context's mel spectrogram, so it must not run
+    /// concurrently with `transcribe` on the same context.
+    public func detectLanguage(samples: [Float], threads: Int32) throws
+        -> WhisperCPPLanguageGuess?
+    {
+        guard let ctx else { throw WhisperCPPError.notInitialized }
+
+        let melStatus = samples.withUnsafeBufferPointer { buf in
+            whisper_pcm_to_mel(ctx, buf.baseAddress, Int32(buf.count), threads)
+        }
+        guard melStatus == 0 else { throw WhisperCPPError.transcriptionFailed(melStatus) }
+
+        var probabilities = [Float](repeating: 0, count: Int(whisper_lang_max_id()) + 1)
+        let langId = whisper_lang_auto_detect(ctx, 0, threads, &probabilities)
+        guard langId >= 0, Int(langId) < probabilities.count,
+            let cstr = whisper_lang_str(langId)
+        else { return nil }
+        return WhisperCPPLanguageGuess(
+            languageCode: String(cString: cstr), probability: probabilities[Int(langId)])
     }
 
     /// Transcribe 16 kHz mono Float PCM samples (range -1...1).

@@ -357,6 +357,21 @@ class WhisperService {
         }
     }
 
+    /// Names the language spoken in 16 kHz mono samples, for pinning a
+    /// dictation's language while it is still being recorded (see
+    /// `LanguageDetectionPolicy`). Returns nil whenever there is no answer to
+    /// act on: another engine is selected, its model is not loaded yet, or the
+    /// detection failed. The caller then decodes with auto-detect as usual.
+    func detectLanguage(samples: [Float]) async -> LanguageGuess? {
+        let engine = engineSelector()
+        guard engine == .whispercpp,
+            let activeModelKey,
+            activeModelKey.engine == engine,
+            isLoaded(activeModelKey)
+        else { return nil }
+        return try? await cppEngine.detectLanguage(samples: samples)
+    }
+
     func transcribe(audioFile: URL, language: String = "auto") async throws -> String {
         // Capture the route once and require the active model to belong to it.
         // A preference change must never send audio to a previously loaded

@@ -57,11 +57,15 @@ A model SHALL count as ready only when it is the active model for the currently 
 - **THEN** Whisper Small is not ready until it is loaded for WhisperKit
 
 ### Requirement: whisper.cpp decoding
-The whisper.cpp engine SHALL use the GPU, greedy sampling, and `max(1, active processor count − 2)` threads. It SHALL convert the audio to 16 kHz mono float samples. It SHALL request auto-detection by passing no language, and SHALL never set whisper.cpp's detect-language-only flag. The detected or requested language code SHALL be reported with the text.
+The whisper.cpp engine SHALL use the GPU, greedy sampling, and `max(1, active processor count − 2)` threads, on 16 kHz mono float samples. For "auto" it SHALL pass the language detected while recording when there is one (see `spoken-language`), and otherwise pass no language. It SHALL never set whisper.cpp's detect-language-only flag. The language code used SHALL be reported with the text.
 
 #### Scenario: Auto-detect transcribes
-- **WHEN** the language is "auto" and the audio is French speech
+- **WHEN** the language is "auto", no language was detected while recording, and the audio is French speech
 - **THEN** the French transcript is returned with language code "fr"
+
+#### Scenario: Language detected while recording
+- **WHEN** the language is "auto" and French was detected while recording
+- **THEN** the decode is given "fr" and the French transcript is returned with language code "fr"
 
 ### Requirement: whisper.cpp decoding settings
 Settings → Transcription SHALL show a "Decoding" section only while `transcriptionEngine` is exactly `whispercpp`, with these controls:
