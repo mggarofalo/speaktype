@@ -4,47 +4,64 @@ Descended from [karansinghgit/speaktype](https://github.com/karansinghgit/speakt
 
 ## Build, Sign & Install
 
-The project signs with `CODE_SIGN_IDENTITY = "SpeakType Local Dev"` — a self-signed cert in the login keychain (created 2026-06-04, 10-year validity). Plain builds just work:
+The app is signed with **Developer ID Application: Michael Garofalo (649367BDD4)**, in Debug and in Release. Build through the Makefile:
 
 ```bash
-xcodebuild -project speaktype.xcodeproj -scheme speaktype -configuration Release build
+make build-release   # scripts/build-release.sh → build/release-derived/…/speaktype.app
+make test-unit
+make install         # build-release, then ditto into /Applications
 ```
 
-**Build prerequisite:** the whisper.cpp engine links a vendored `whisper.xcframework` (local SwiftPM package `Vendor/WhisperCPP`). The 48MB binary is **gitignored** — on a fresh checkout run `scripts/fetch-whisper-xcframework.sh` once before building, or the package fails to resolve. `scripts/build-beta.sh` runs it automatically.
+**Build prerequisite:** the whisper.cpp engine links a vendored `whisper.xcframework` (local SwiftPM package `Vendor/WhisperCPP`). The 48MB binary is **gitignored** — on a fresh checkout run `scripts/fetch-whisper-xcframework.sh` once before building, or the package fails to resolve. The make targets and `scripts/build-beta.sh` run it automatically.
 
-Install = quit the app, `ditto` the built .app over `/Applications/speaktype.app`, relaunch. No re-signing step.
+**Every `xcodebuild` goes through `scripts/signing-session.sh`.** On a Mac you are logged in to, it is a pass-through. On the headless Mac mini, agent shells run in launchd's System session, where the identity is out of reach and `xcodebuild test` cannot reach the test runner. There the script runs the tool through `build-signing run` and names the signing keychain. The symptom of calling `xcodebuild` bare from an agent shell on the mini is `No signing certificate "Developer ID Application" found`.
 
-Signing constraints (load-bearing — do not "modernize" these):
+If you only need to compile and have no identity at all, pass `CODE_SIGN_IDENTITY=-`. Never install a build signed that way (see TCC below).
 
-- **Keep the stable identity.** TCC grants (Accessibility, Microphone) are tied to the signing identity; ad-hoc (`-`) signing changes the CDHash every rebuild and silently invalidates them.
-- **Keep `ENABLE_HARDENED_RUNTIME = NO`.** A self-signed identity has no Team ID, so hardened-runtime library validation makes dyld refuse the embedded `WhisperKit.framework` (`Library not loaded` crash at launch).
-- **Building on another machine requires recreating the cert.** Self-signed, CN `SpeakType Local Dev`, `codeSigning` EKU, imported to the login keychain and trusted for codeSign. Verify with `security find-identity -v -p codesigning` before building — until the cert is *trusted*, import alone leaves it listed as `0 valid identities` and the build fails at the CodeSign step. Working recipe (needs OpenSSL 3.x, e.g. `brew install openssl`; the system LibreSSL `/usr/bin/openssl` has no `-legacy`):
+Signing constraints (load-bearing — do not "tidy" these):
 
-  ```bash
-  P12PASS=some-nonempty-password
-  openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem -days 3650 -nodes \
-    -subj "/CN=SpeakType Local Dev" \
-    -addext "basicConstraints=critical,CA:false" \
-    -addext "keyUsage=critical,digitalSignature" \
-    -addext "extendedKeyUsage=critical,codeSigning"
-  openssl pkcs12 -export -legacy -macalg sha1 -out cert.p12 -inkey key.pem -in cert.pem -passout "pass:$P12PASS"
-  security import cert.p12 -k ~/Library/Keychains/login.keychain-db -P "$P12PASS" -T /usr/bin/codesign
-  security add-trusted-cert -r trustRoot -p codeSign -k ~/Library/Keychains/login.keychain-db cert.pem
-  rm -f key.pem cert.p12   # keychain holds the durable copy
-  ```
+| | Debug | Release |
+| --- | --- | --- |
+| Identity / team | Developer ID Application / 649367BDD4 | same |
+| `ENABLE_HARDENED_RUNTIME` | NO | YES |
+| `CODE_SIGN_INJECT_BASE_ENTITLEMENTS` | default | NO |
+| `OTHER_CODE_SIGN_FLAGS` | — | `--timestamp` |
 
-  Both `-legacy` **and** `-macalg sha1` are required, and the PKCS12 password must be non-empty. Any of these missing makes `security import` fail with the misleading `MAC verification failed during PKCS12 import (wrong password?)` regardless of the actual password.
+- **One identity for both configurations.** TCC grants (Accessibility, Microphone) are tied to the designated requirement, which for a Developer ID build is the bundle id plus the team. `make run` (Debug) and `make install` (Release) share a bundle id, so two identities would invalidate each other's grants. `codesign -d -r-` prints the same requirement for both; keep it that way.
+- **The identity is a target build setting, not a command-line override.** `CODE_SIGN_IDENTITY="Developer ID Application"` on the `xcodebuild` command line also reaches the Swift package targets, which reject it ("conflicting provisioning settings"). `CODE_SIGN_IDENTITY=-` is the one value they accept.
+- **Hardened runtime is on in Release and off in Debug.** The unit tests are loaded into the app (`TEST_HOST`) and the test bundle is signed ad hoc, which library validation refuses: with it forced on, the run ends in "Failed to load the test bundle". Release needs it for notarization. With a Team ID the embedded `whisper.framework`, `WhisperKit.framework` and the Transformers framework load fine — the old "Library not loaded" crash came from having no team, not from the hardened runtime as such.
+- **`CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO` in Release.** Without it Xcode adds `get-task-allow` to any build that is not an archive, and Apple refuses to notarize an app that has it.
+- **Passing `OTHER_CODE_SIGN_FLAGS` on the command line replaces the project's value** unless it starts with `$(inherited)`. Dropping `--timestamp` that way also fails notarization. `scripts/signing-session.sh` does this correctly; use it.
+- **The hardened runtime needs the entitlements that are already in `speaktype.entitlements`** (`device.audio-input`, `automation.apple-events`). Removing either breaks recording or media pausing in the installed app only, never in a Debug run.
+
+The self-signed "SpeakType Local Dev" certificate is retired. Nothing uses it; do not bring it back for Debug.
 
 ## Releases
 
-`make release` is the whole process. A release is a version bump plus a git tag — the app is self-signed, so there is no notarized DMG and no GitHub Release object. The tag *is* the release.
+`make release` is the whole process, run on the Mac mini. It bumps the version, builds a notarized DMG, lands the bump on `main` through a pull request, tags the merge commit, and attaches the DMG to a GitHub Release for the tag.
 
 ```bash
 make release                # bump inferred from the commits
 make release BUMP=minor     # force major / minor / patch
 make release VERSION=1.2.3  # pin an exact version
 make release DRY_RUN=1      # print the plan and the commit list, change nothing
+
+make dmg                          # notarized DMG of this checkout in dist/, nothing uploaded
+make release-dmg VERSION=1.2.3    # finish a tagged release whose DMG is not on GitHub
 ```
+
+**One-time setup on the machine that releases** (neither item is in the repository):
+
+- The Developer ID identity, in the login keychain or, on the mini, imported by a human with `build-signing import-identity`.
+- An App Store Connect API key for notarization, described by `~/.config/speaktype-release/notary.env` (mode 600):
+
+  ```bash
+  NOTARY_KEY_PATH=/Users/you/.config/speaktype-release/AuthKey_XXXXXXXXXX.p8
+  NOTARY_KEY_ID=XXXXXXXXXX
+  NOTARY_ISSUER_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+  ```
+
+  Never print, log or commit these. `scripts/dmg.sh --preflight` checks both items without building.
 
 **The version comes from the commit subjects**, read as [Conventional Commits](https://www.conventionalcommits.org/) over the range since the last tag:
 
@@ -60,17 +77,29 @@ Forcing a level that contradicts the commits still works, but prints a warning f
 
 Run it from a clean, synced `main`. The script refuses otherwise, and those refusals are the point — they are cheaper than unwinding a half-cut release.
 
-What it does, and why the shape is load-bearing:
+What it does, in order, and why the shape is load-bearing:
 
-- **Gates on a Release build + unit tests before touching anything.** A tag that points at a broken build is worse than no tag. `--skip-checks` exists for emergencies; reach for it deliberately.
-- **Branches, PRs, merges, and only then tags.** The `main` ruleset requires a pull request and has **no bypass actors**, so nothing can be pushed straight to `main` — a script that commits and tags before pushing will strand you with a local tag and a rejected push. Tagging last means a failure part-way through leaves no stray tag to clean up.
-- **Tags the merge commit on `main`.** Tags therefore sit on `main` rather than on a branch that gets deleted seconds later. `v1.0.33` and `v1.0.34` disagree about this for historical reasons; everything from `v1.0.35` on is consistent.
+1. **Preconditions**, including `scripts/dmg.sh --preflight`: the identity can sign and Apple accepts the notary key.
+2. **Bump commit on a local `chore/release-vX.Y.Z` branch.** Nothing is pushed yet.
+3. **Unit tests, then the notarized DMG, both from that commit.** `scripts/dmg.sh` builds Release, checks the signature, makes the image with `hdiutil`, signs it, submits it with `notarytool --wait`, staples it and checks it with `stapler` and `spctl`.
+4. **Push, PR, merge, tag.** The `main` ruleset requires a pull request and has **no bypass actors**, so nothing can be pushed straight to `main`. The tag goes on the merge commit, so tags sit on `main` rather than on a branch that gets deleted seconds later. (`v1.0.33` and `v1.0.34` disagree about this for historical reasons; everything from `v1.0.35` on is consistent.)
+5. **Upload.** `scripts/publish-release.sh` creates the GitHub Release and attaches `SpeakType-X.Y.Z.dmg`.
 
-If the merge step fails, the branch and bump commit are already pushed — merge the PR by hand, then `git tag vX.Y.Z && git push origin vX.Y.Z` from `main`. The script tells you this when it bails.
+- **Notarize before pushing, not after tagging.** A tag cannot be moved, and the app's update check reads tags. A release that failed notarization after tagging would be a version users are told about and cannot download. In this order the same failure costs a local branch, which the script deletes before it exits ("Nothing was pushed").
+- **The DMG is built from the bump commit; the tag names the merge commit.** They hold the same files unless another PR merged in the seconds between. `dmg.sh` writes the git tree it built from to `dist/SpeakType-X.Y.Z.dmg.tree`, and `publish-release.sh` uploads a DMG only when that equals the tag's tree — otherwise it rebuilds from the tag. This is also why a DMG built with uncommitted changes gets no `.tree` file and can never be published.
+- **`--skip-checks` skips the unit tests only.** The DMG is the release; it is always built.
+
+When it stops part-way, it says what to do. The two cases that leave something behind:
+
+- **Merge failed:** the branch and bump commit are pushed. Merge the PR by hand, then from `main`: `git tag vX.Y.Z && git push origin vX.Y.Z && make release-dmg VERSION=X.Y.Z`.
+- **Upload failed** (the tag is pushed, the DMG is not on GitHub): `make release-dmg VERSION=X.Y.Z`. Later, from another commit: `git checkout vX.Y.Z` first. It is safe to run twice.
+
+Only the DMG carries a stapled ticket. The app inside is covered by the same notarization but has no ticket of its own stapled to it; stapling one would need a second submission, for the app alone, before the DMG is made. Not done, because nothing here needs a first launch with no network.
 
 ## TCC / Permission Gotchas
 
 - If the signature identity ever changes, the Accessibility toggle in System Settings still **shows enabled** but `AXIsProcessTrusted` returns false → the app falls back to clipboard-only output instead of pasting. Fix: `tccutil reset Accessibility com.mggarofalo.speaktype`, relaunch, re-grant.
+- That happens **once** when an install moves from the old self-signed build (v1.1.4 and earlier) to a Developer ID build: run the `tccutil` line, relaunch, and grant Accessibility and Microphone again. It also happens to any build signed ad hoc (`CODE_SIGN_IDENTITY=-`), whose identity changes on every rebuild — which is why those are never installed.
 - Models live in `~/Library/Application Support/SpeakType/huggingface/` (see `ModelStorage`). Upstream used `~/Documents/huggingface/`; `ModelStorage.migrateFromDocumentsIfNeeded()` moves a legacy install on launch. Don't reintroduce Documents paths — `~/Documents` is TCC-protected (terminal/agent processes can't read it, and files copied out of it carry a `com.apple.macl` xattr until stripped with `xattr -rc`).
 
 ## Transcription Engines
