@@ -98,6 +98,9 @@ echo "💿 Creating $(basename "$DMG_PATH")..."
 mkdir -p dist
 rm -f "$DMG_PATH" "${DMG_PATH}.tree"
 ditto "$APP_PATH" "$STAGING/speaktype.app"
+# Whatever umask the build ran under, ship an app every user of the Mac can
+# open. Permission bits are not part of the signature.
+chmod -R u+rwX,go+rX,go-w "$STAGING/speaktype.app"
 ln -s /Applications "$STAGING/Applications"
 hdiutil create -quiet -volname "SpeakType" -srcfolder "$STAGING" -format UDZO -ov "$DMG_PATH"
 scripts/signing-session.sh codesign --force --sign "$SIGN_IDENTITY" --timestamp "$DMG_PATH"

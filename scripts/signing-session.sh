@@ -31,9 +31,14 @@ if ! command -v build-signing >/dev/null 2>&1; then
 fi
 
 KEYCHAIN="$(build-signing keychain)"
+
+# That session's umask is 077, which would build an app only its owner can
+# read. Carry this shell's umask across.
+IN_SESSION=(build-signing run -- /bin/sh -c 'umask "$0"; exec "$@"' "$(umask)")
+
 if [ "$TOOL" = xcodebuild ]; then
   # $(inherited) keeps the project's own flags (Release adds --timestamp).
-  exec build-signing run -- xcodebuild "$@" \
+  exec "${IN_SESSION[@]}" xcodebuild "$@" \
     "OTHER_CODE_SIGN_FLAGS=\$(inherited) --keychain $KEYCHAIN"
 fi
-exec build-signing run -- codesign --keychain "$KEYCHAIN" "$@"
+exec "${IN_SESSION[@]}" codesign --keychain "$KEYCHAIN" "$@"
