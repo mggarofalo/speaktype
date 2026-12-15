@@ -1,6 +1,6 @@
 # Makefile for SpeakType
 
-.PHONY: help ensure-whisper build clean clean-dev test coverage lint format run run-dev run-release release setup logs logs-live logs-errors logs-export install uninstall reinstall
+.PHONY: help ensure-whisper build build-release clean clean-dev test coverage lint format run run-dev run-release release release-dmg dmg setup logs logs-live logs-errors logs-export install uninstall reinstall
 
 # scripts/build-release.sh owns the Release build and where its product lands.
 # Every consumer below refers to this exact product instead of guessing among
@@ -8,8 +8,8 @@
 RELEASE_APP_PATH := $(shell scripts/build-release.sh --app-path)
 RELEASE_PRODUCTS_PATH := $(dir $(RELEASE_APP_PATH))
 
-# Signing has to happen where the identity can be reached, which on the headless
-# Mac mini is not the shell make runs in (see scripts/signing-session.sh).
+# The app is signed with a Developer ID, which on the headless Mac mini only the
+# signing session can reach (see scripts/signing-session.sh and AGENTS.md).
 XCODEBUILD := scripts/signing-session.sh xcodebuild
 
 # Default target
@@ -35,10 +35,11 @@ help:
 	@echo "  make coverage      - Run unit tests with code coverage report"
 	@echo ""
 	@echo "Distribution:"
-	@echo "  make release        - 🏷️  Bump (inferred from commits), PR to main, tag (BUMP= / VERSION= / DRY_RUN=1)"
+	@echo "  make release        - 🏷️  Bump (inferred from commits), notarized DMG, PR to main, tag, GitHub Release (BUMP= / VERSION= / DRY_RUN=1)"
+	@echo "  make release-dmg    - Finish a tagged release whose DMG is missing (VERSION=x.y.z, on that tag)"
 	@echo "  make run-release    - Run the last Release build locally"
-	@echo "  make package        - Create ZIP package (unsigned)"
-	@echo "  make dmg            - Create DMG installer (unsigned)"
+	@echo "  make package        - Create ZIP package (signed, not notarized)"
+	@echo "  make dmg            - Build a signed, notarized DMG from this checkout (not uploaded)"
 	@echo ""
 	@echo "Code Quality:"
 	@echo "  make lint          - Run SwiftLint"
@@ -168,40 +169,12 @@ package:
 	@echo "✅ Created dist/SpeakType.zip"
 	@ls -lh dist/SpeakType.zip
 
-# Create DMG (requires create-dmg: brew install create-dmg)
+# Signed, notarized, stapled DMG of this checkout, in dist/. Uploads nothing.
 dmg:
-	@echo "💿 Creating DMG installer..."
-	@make build-release
-	@mkdir -p dist
-	@rm -f dist/SpeakType.dmg
-	@# Use the product from the controlled Release build above.
-	@if [ ! -d "$(RELEASE_APP_PATH)" ]; then \
-		echo "❌ Error: Expected Release app at $(RELEASE_APP_PATH)"; \
-		exit 1; \
-	fi; \
-	echo "✅ Using App at: $(RELEASE_APP_PATH)"; \
-	if [ ! -f "dmg-assets/dmg-background.png" ]; then \
-		echo "Creating background with arrow..."; \
-		cd dmg-assets && python3 create-background.py 2>/dev/null || ./create-background.sh 2>/dev/null || echo "Using default"; \
-		cd ..; \
-	fi; \
-	create-dmg \
-		--volname "SpeakType" \
-		--volicon "speaktype/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" \
-		--background "dmg-assets/dmg-background.png" \
-		--window-pos 200 120 \
-		--window-size 660 400 \
-		--icon-size 160 \
-		--icon "speaktype.app" 180 170 \
-		--hide-extension "speaktype.app" \
-		--app-drop-link 480 170 \
-		"dist/SpeakType.dmg" \
-		"$(RELEASE_APP_PATH)"
-	@echo "✅ Created dist/SpeakType.dmg"
-	@ls -lh dist/SpeakType.dmg
+	@./scripts/dmg.sh
 
-# Cut a release: bump version, land it on main via PR, then tag.
-# A tag is the release — no notarized DMG (the app is self-signed for local use).
+# Cut a release: bump the version, notarize the DMG, land the bump on main via
+# PR, tag, and attach the DMG to the tag's GitHub Release.
 # The bump level comes from the Conventional Commit subjects since the last tag:
 # feat! / BREAKING CHANGE → major, feat → minor, everything else → patch.
 #   make release                  # inferred bump
@@ -210,6 +183,11 @@ dmg:
 #   make release DRY_RUN=1        # print the plan, change nothing
 release:
 	@./scripts/release.sh $(if $(VERSION),$(VERSION),$(BUMP)) $(if $(DRY_RUN),--dry-run,)
+
+# Finish a release that is tagged but has no DMG on GitHub. Check the tag out
+# first: git checkout v1.2.3 && make release-dmg VERSION=1.2.3
+release-dmg:
+	@./scripts/publish-release.sh $(VERSION)
 
 # Generate documentation
 docs:
