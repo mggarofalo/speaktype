@@ -46,11 +46,11 @@ final class AppVersionTests: XCTestCase {
         XCTAssertEqual(version?.version, "1.2.3")
         XCTAssertEqual(version?.tagName, "v1.2.3")
         XCTAssertEqual(
-            version?.sourceURL.absoluteString,
-            "https://github.com/mggarofalo/speaktype/tree/v1.2.3"
+            version?.releaseURL.absoluteString,
+            "https://github.com/mggarofalo/speaktype/releases/tag/v1.2.3"
         )
-        XCTAssertEqual(version?.sourceURL.scheme, "https")
-        XCTAssertEqual(version?.sourceURL.host, "github.com")
+        XCTAssertEqual(version?.releaseURL.scheme, "https")
+        XCTAssertEqual(version?.releaseURL.host, "github.com")
     }
 
     func testAppVersionRejectsPrereleaseAndNonVersionTags() {

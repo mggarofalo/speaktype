@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Informational dialog for a newer source tag. SpeakType does not publish an installer.
+/// Informational dialog for a newer version tag, linking to its GitHub release page.
 struct UpdateSheet: View {
     @ObservedObject private var updateService = UpdateService.shared
     @AppStorage("autoUpdate") private var automaticChecks = false
@@ -38,14 +38,14 @@ struct UpdateSheet: View {
             .padding(24)
 
             VStack(alignment: .leading, spacing: 12) {
-                Label("Source release", systemImage: "chevron.left.forwardslash.chevron.right")
+                Label("Signed installer", systemImage: "arrow.down.circle")
                     .font(Typography.headlineMedium)
                     .foregroundStyle(.primary)
 
                 Text(
                     """
-                    This repository publishes version tags without a downloadable installer. \
-                    Open \(update.tagName) on GitHub to review the source and build the update.
+                    Each release is published on GitHub as a disk image signed and notarized by Apple. \
+                    Open the \(update.tagName) release page to download it.
                     """
                 )
                 .font(Typography.bodyMedium)
@@ -80,9 +80,9 @@ struct UpdateSheet: View {
                 }
                 .buttonStyle(SecondaryButtonStyle())
 
-                Link("View Source on GitHub", destination: update.sourceURL)
+                Link("Open Release Page", destination: update.releaseURL)
                     .buttonStyle(PrimaryButtonStyle())
-                    .accessibilityHint("Opens the tagged source in your web browser")
+                    .accessibilityHint("Opens the release page in your web browser")
             }
             .padding(24)
         }

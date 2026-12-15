@@ -4,18 +4,20 @@ import Foundation
 struct AppVersion: Equatable {
     let version: String
     let tagName: String
-    let sourceURL: URL
+    /// The tag's page on GitHub. It lists the notarized DMG once the release is
+    /// published, and still exists for a tag that has no release.
+    let releaseURL: URL
 
     init?(tagName: String) {
         guard let semanticVersion = SemanticVersion(tagName), semanticVersion.isStable,
-              let sourceURL = Self.sourceURL(for: tagName)
+              let releaseURL = Self.releaseURL(for: tagName)
         else {
             return nil
         }
 
         self.version = semanticVersion.displayVersion
         self.tagName = tagName
-        self.sourceURL = sourceURL
+        self.releaseURL = releaseURL
     }
 
     /// Compare stable or prerelease semantic versions. Invalid values are never newer.
@@ -50,10 +52,10 @@ struct AppVersion: Equatable {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
 
-    private static func sourceURL(for tagName: String) -> URL? {
+    private static func releaseURL(for tagName: String) -> URL? {
         // AppVersion accepts only strict SemVer tags, so the path component cannot
-        // redirect to another host or escape this repository's source tree.
-        URL(string: "https://github.com/mggarofalo/speaktype/tree/")?
+        // redirect to another host or escape this repository's releases.
+        URL(string: "https://github.com/mggarofalo/speaktype/releases/tag/")?
             .appendingPathComponent(tagName)
     }
 }

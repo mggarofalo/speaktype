@@ -3,9 +3,9 @@
 # Builds and installs "SpeakType Beta.app" — a separate, coexisting app with its
 # own bundle id (com.mggarofalo.speaktype.beta), so it has an independent TCC
 # permission set and UserDefaults domain and can run alongside the production
-# app for engine benchmarking. Signed with the same self-signed "SpeakType Local
-# Dev" identity (TCC grants are per-bundle-id, so the Beta app prompts on first
-# launch regardless).
+# app for engine benchmarking. Signed with the same Developer ID identity as
+# the production app (TCC grants are per-bundle-id, so the Beta app prompts on
+# first launch regardless).
 #
 # Only PRODUCT_BUNDLE_IDENTIFIER is overridden at build time (target-safe, like
 # run-dev.sh). The display name / URL scheme are patched into the built app's
@@ -15,7 +15,7 @@ set -euo pipefail
 
 BUNDLE_ID="com.mggarofalo.speaktype.beta"
 CONFIG="Release"
-SIGN_IDENTITY="SpeakType Local Dev"
+SIGN_IDENTITY="Developer ID Application"
 ENTITLEMENTS="speaktype/Resources/speaktype.entitlements"
 DERIVED_DATA_PATH="$PWD/build/beta-derived"
 BUILD_PRODUCTS_PATH="$DERIVED_DATA_PATH/Build/Products/$CONFIG"
@@ -30,7 +30,7 @@ fi
 bash scripts/fetch-whisper-xcframework.sh
 
 echo "Building SpeakType Beta ($BUNDLE_ID, $CONFIG)..."
-xcodebuild \
+scripts/signing-session.sh xcodebuild \
   -project speaktype.xcodeproj \
   -scheme speaktype \
   -configuration "$CONFIG" \
@@ -54,7 +54,8 @@ echo "Patching Info.plist (display name + URL scheme)..."
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 speaktype-beta" "$PLIST"
 
 echo "Re-signing with '$SIGN_IDENTITY'..."
-codesign --force --sign "$SIGN_IDENTITY" \
+scripts/signing-session.sh codesign --force --sign "$SIGN_IDENTITY" \
+  --options runtime --timestamp \
   --entitlements "$ENTITLEMENTS" \
   --generate-entitlement-der \
   "$BUILD_APP_PATH"

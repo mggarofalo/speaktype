@@ -1,12 +1,16 @@
 # Makefile for SpeakType
 
-.PHONY: help ensure-whisper build clean clean-dev test coverage lint format run run-dev run-release release setup logs logs-live logs-errors logs-export install uninstall reinstall
+.PHONY: help ensure-whisper build build-release clean clean-dev test coverage lint format run run-dev run-release release release-dmg dmg setup logs logs-live logs-errors logs-export install uninstall reinstall
 
-# Release builds use a repository-local DerivedData directory. Every consumer
-# below refers to this exact product instead of guessing among Xcode caches.
-RELEASE_DERIVED_DATA_PATH := $(CURDIR)/build/release-derived
-RELEASE_PRODUCTS_PATH := $(RELEASE_DERIVED_DATA_PATH)/Build/Products/Release
-RELEASE_APP_PATH := $(RELEASE_PRODUCTS_PATH)/speaktype.app
+# scripts/build-release.sh owns the Release build and where its product lands.
+# Every consumer below refers to this exact product instead of guessing among
+# Xcode caches.
+RELEASE_APP_PATH := $(shell scripts/build-release.sh --app-path)
+RELEASE_PRODUCTS_PATH := $(dir $(RELEASE_APP_PATH))
+
+# The app is signed with a Developer ID, which on the headless Mac mini only the
+# signing session can reach (see scripts/signing-session.sh and AGENTS.md).
+XCODEBUILD := scripts/signing-session.sh xcodebuild
 
 # Default target
 help:
@@ -31,10 +35,11 @@ help:
 	@echo "  make coverage      - Run unit tests with code coverage report"
 	@echo ""
 	@echo "Distribution:"
-	@echo "  make release        - 🏷️  Bump (inferred from commits), PR to main, tag (BUMP= / VERSION= / DRY_RUN=1)"
+	@echo "  make release        - 🏷️  Bump (inferred from commits), notarized DMG, PR to main, tag, GitHub Release (BUMP= / VERSION= / DRY_RUN=1)"
+	@echo "  make release-dmg    - Finish a tagged release whose DMG is missing (VERSION=x.y.z, on that tag)"
 	@echo "  make run-release    - Run the last Release build locally"
-	@echo "  make package        - Create ZIP package (unsigned)"
-	@echo "  make dmg            - Create DMG installer (unsigned)"
+	@echo "  make package        - Create ZIP package (signed, not notarized)"
+	@echo "  make dmg            - Build a signed, notarized DMG from this checkout (not uploaded)"
 	@echo ""
 	@echo "Code Quality:"
 	@echo "  make lint          - Run SwiftLint"
@@ -67,13 +72,12 @@ stamp-build-info:
 # Build the project
 build: ensure-whisper stamp-build-info
 	@echo "Building SpeakType..."
-	xcodebuild -scheme speaktype -configuration Debug build
+	$(XCODEBUILD) -scheme speaktype -configuration Debug build
 
 # Build for release
-build-release: ensure-whisper
+build-release:
 	@echo "Building SpeakType (Release)..."
-	xcodebuild -project speaktype.xcodeproj -scheme speaktype -configuration Release \
-		-derivedDataPath "$(RELEASE_DERIVED_DATA_PATH)" build
+	@scripts/build-release.sh
 
 # Run release build
 run-release:
@@ -88,7 +92,7 @@ run-release:
 # Run the application
 run: ensure-whisper stamp-build-info
 	@echo "Running SpeakType..."
-	@xcodebuild -scheme speaktype -configuration Debug build 2>&1 | grep -E "(error:|BUILD)" || true
+	@$(XCODEBUILD) -scheme speaktype -configuration Debug build 2>&1 | grep -E "(error:|BUILD)" || true
 	@open $$(find ~/Library/Developer/Xcode/DerivedData/speaktype-*/Build/Products/Debug -name "speaktype.app" -type d | head -1)
 
 # Run the current checkout as a separate dev app identity
@@ -98,24 +102,24 @@ run-dev: stamp-build-info
 # Run all tests
 test: ensure-whisper
 	@echo "Running tests..."
-	xcodebuild test -scheme speaktype -destination 'platform=macOS'
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS'
 
 # Run unit tests only
 test-unit: ensure-whisper
 	@echo "Running unit tests..."
-	xcodebuild test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeTests
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeTests
 
 # Run UI tests only
 test-ui: ensure-whisper
 	@echo "Running UI tests..."
-	xcodebuild test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeUITests
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeUITests
 
 # Run unit tests with code coverage and print a per-file report for the app target
 COVERAGE_RESULT := /tmp/speaktype-coverage.xcresult
 coverage: ensure-whisper
 	@echo "Running unit tests with coverage..."
 	@rm -rf $(COVERAGE_RESULT)
-	xcodebuild test -scheme speaktype -destination 'platform=macOS' \
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS' \
 		-enableCodeCoverage YES -resultBundlePath $(COVERAGE_RESULT) \
 		-only-testing:speaktypeTests
 	@echo ""
@@ -141,7 +145,7 @@ format:
 # Clean build artifacts
 clean:
 	@echo "Cleaning build artifacts..."
-	xcodebuild clean -scheme speaktype
+	$(XCODEBUILD) clean -scheme speaktype
 	rm -rf build/
 	rm -rf DerivedData/
 
@@ -153,7 +157,7 @@ clean-dev:
 # Archive the application
 archive: ensure-whisper
 	@echo "Archiving SpeakType..."
-	xcodebuild archive -scheme speaktype -archivePath build/speaktype.xcarchive
+	$(XCODEBUILD) archive -scheme speaktype -archivePath build/speaktype.xcarchive
 
 # Package for distribution (ZIP)
 package:
@@ -165,40 +169,12 @@ package:
 	@echo "✅ Created dist/SpeakType.zip"
 	@ls -lh dist/SpeakType.zip
 
-# Create DMG (requires create-dmg: brew install create-dmg)
+# Signed, notarized, stapled DMG of this checkout, in dist/. Uploads nothing.
 dmg:
-	@echo "💿 Creating DMG installer..."
-	@make build-release
-	@mkdir -p dist
-	@rm -f dist/SpeakType.dmg
-	@# Use the product from the controlled Release build above.
-	@if [ ! -d "$(RELEASE_APP_PATH)" ]; then \
-		echo "❌ Error: Expected Release app at $(RELEASE_APP_PATH)"; \
-		exit 1; \
-	fi; \
-	echo "✅ Using App at: $(RELEASE_APP_PATH)"; \
-	if [ ! -f "dmg-assets/dmg-background.png" ]; then \
-		echo "Creating background with arrow..."; \
-		cd dmg-assets && python3 create-background.py 2>/dev/null || ./create-background.sh 2>/dev/null || echo "Using default"; \
-		cd ..; \
-	fi; \
-	create-dmg \
-		--volname "SpeakType" \
-		--volicon "speaktype/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" \
-		--background "dmg-assets/dmg-background.png" \
-		--window-pos 200 120 \
-		--window-size 660 400 \
-		--icon-size 160 \
-		--icon "speaktype.app" 180 170 \
-		--hide-extension "speaktype.app" \
-		--app-drop-link 480 170 \
-		"dist/SpeakType.dmg" \
-		"$(RELEASE_APP_PATH)"
-	@echo "✅ Created dist/SpeakType.dmg"
-	@ls -lh dist/SpeakType.dmg
+	@./scripts/dmg.sh
 
-# Cut a release: bump version, land it on main via PR, then tag.
-# A tag is the release — no notarized DMG (the app is self-signed for local use).
+# Cut a release: bump the version, notarize the DMG, land the bump on main via
+# PR, tag, and attach the DMG to the tag's GitHub Release.
 # The bump level comes from the Conventional Commit subjects since the last tag:
 # feat! / BREAKING CHANGE → major, feat → minor, everything else → patch.
 #   make release                  # inferred bump
@@ -207,6 +183,11 @@ dmg:
 #   make release DRY_RUN=1        # print the plan, change nothing
 release:
 	@./scripts/release.sh $(if $(VERSION),$(VERSION),$(BUMP)) $(if $(DRY_RUN),--dry-run,)
+
+# Finish a release that is tagged but has no DMG on GitHub. Check the tag out
+# first: git checkout v1.2.3 && make release-dmg VERSION=1.2.3
+release-dmg:
+	@./scripts/publish-release.sh $(VERSION)
 
 # Generate documentation
 docs:
