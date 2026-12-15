@@ -236,7 +236,7 @@ class AudioRecordingService: NSObject, ObservableObject {
                 }
             }
 
-            let url = getRecordingsDirectory().appendingPathComponent(
+            let url = RecordingStorage.recordingsDirectory().appendingPathComponent(
                 "recording-\(Date().timeIntervalSince1970).wav")
             currentFileURL = url
 
@@ -418,28 +418,6 @@ class AudioRecordingService: NSObject, ObservableObject {
             print("Microphone access denied")
         }
     }
-
-    private func getRecordingsDirectory() -> URL {
-        // Use Application Support instead of Documents for app-managed storage
-        let appSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        )[0]
-
-        let recordingsDir =
-            appSupport
-            .appendingPathComponent("SpeakType")
-            .appendingPathComponent("Recordings")
-
-        // Create directory if it doesn't exist
-        try? FileManager.default.createDirectory(
-            at: recordingsDir,
-            withIntermediateDirectories: true
-        )
-
-        return recordingsDir
-    }
-
 }
 
 extension AudioRecordingService: AVCaptureAudioDataOutputSampleBufferDelegate {
