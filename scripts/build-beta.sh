@@ -30,7 +30,7 @@ fi
 bash scripts/fetch-whisper-xcframework.sh
 
 echo "Building SpeakType Beta ($BUNDLE_ID, $CONFIG)..."
-xcodebuild \
+scripts/signing-session.sh xcodebuild \
   -project speaktype.xcodeproj \
   -scheme speaktype \
   -configuration "$CONFIG" \
@@ -54,7 +54,7 @@ echo "Patching Info.plist (display name + URL scheme)..."
 /usr/libexec/PlistBuddy -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 speaktype-beta" "$PLIST"
 
 echo "Re-signing with '$SIGN_IDENTITY'..."
-codesign --force --sign "$SIGN_IDENTITY" \
+scripts/signing-session.sh codesign --force --sign "$SIGN_IDENTITY" \
   --entitlements "$ENTITLEMENTS" \
   --generate-entitlement-der \
   "$BUILD_APP_PATH"

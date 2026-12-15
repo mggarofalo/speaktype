@@ -19,7 +19,7 @@ mkdir -p "$HOME/Applications"
 bash scripts/fetch-whisper-xcframework.sh
 
 echo "Building ${APP_NAME} from current checkout..."
-xcodebuild \
+scripts/signing-session.sh xcodebuild \
   -project speaktype.xcodeproj \
   -scheme speaktype \
   -configuration Debug \

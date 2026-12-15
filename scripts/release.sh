@@ -189,20 +189,15 @@ fi
 if [ "$SKIP_CHECKS" = true ]; then
   echo "⚠️  Skipping the build + test gate (--skip-checks)."
 else
-  # The vendored whisper.cpp binary is gitignored and may be absent on a fresh
-  # checkout or a machine that has not built SpeakType before.
-  bash scripts/fetch-whisper-xcframework.sh
-
   echo "🔨 Building Release..."
-  xcodebuild -project speaktype.xcodeproj -scheme speaktype -configuration Release build \
-    >/tmp/speaktype-release-build.log 2>&1 \
+  scripts/build-release.sh >/tmp/speaktype-release-build.log 2>&1 \
     || { grep -E "error:" /tmp/speaktype-release-build.log | head -20; \
          die "Release build failed (full log: /tmp/speaktype-release-build.log)"; }
 
   # Unit tests only. speaktypeUITests needs assistive access the test runner is
   # not granted, so it fails on an otherwise healthy tree — see AGENTS.md.
   echo "🧪 Running unit tests..."
-  xcodebuild test -project speaktype.xcodeproj -scheme speaktype -destination 'platform=macOS' \
+  scripts/signing-session.sh xcodebuild test -project speaktype.xcodeproj -scheme speaktype -destination 'platform=macOS' \
     -only-testing:speaktypeTests >/tmp/speaktype-release-test.log 2>&1 \
     || { grep -E "error:|failed on" /tmp/speaktype-release-test.log | head -20; \
          die "Unit tests failed (full log: /tmp/speaktype-release-test.log)"; }

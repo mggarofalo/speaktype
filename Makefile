@@ -2,11 +2,15 @@
 
 .PHONY: help ensure-whisper build clean clean-dev test coverage lint format run run-dev run-release release setup logs logs-live logs-errors logs-export install uninstall reinstall
 
-# Release builds use a repository-local DerivedData directory. Every consumer
-# below refers to this exact product instead of guessing among Xcode caches.
-RELEASE_DERIVED_DATA_PATH := $(CURDIR)/build/release-derived
-RELEASE_PRODUCTS_PATH := $(RELEASE_DERIVED_DATA_PATH)/Build/Products/Release
-RELEASE_APP_PATH := $(RELEASE_PRODUCTS_PATH)/speaktype.app
+# scripts/build-release.sh owns the Release build and where its product lands.
+# Every consumer below refers to this exact product instead of guessing among
+# Xcode caches.
+RELEASE_APP_PATH := $(shell scripts/build-release.sh --app-path)
+RELEASE_PRODUCTS_PATH := $(dir $(RELEASE_APP_PATH))
+
+# Signing has to happen where the identity can be reached, which on the headless
+# Mac mini is not the shell make runs in (see scripts/signing-session.sh).
+XCODEBUILD := scripts/signing-session.sh xcodebuild
 
 # Default target
 help:
@@ -67,13 +71,12 @@ stamp-build-info:
 # Build the project
 build: ensure-whisper stamp-build-info
 	@echo "Building SpeakType..."
-	xcodebuild -scheme speaktype -configuration Debug build
+	$(XCODEBUILD) -scheme speaktype -configuration Debug build
 
 # Build for release
-build-release: ensure-whisper
+build-release:
 	@echo "Building SpeakType (Release)..."
-	xcodebuild -project speaktype.xcodeproj -scheme speaktype -configuration Release \
-		-derivedDataPath "$(RELEASE_DERIVED_DATA_PATH)" build
+	@scripts/build-release.sh
 
 # Run release build
 run-release:
@@ -88,7 +91,7 @@ run-release:
 # Run the application
 run: ensure-whisper stamp-build-info
 	@echo "Running SpeakType..."
-	@xcodebuild -scheme speaktype -configuration Debug build 2>&1 | grep -E "(error:|BUILD)" || true
+	@$(XCODEBUILD) -scheme speaktype -configuration Debug build 2>&1 | grep -E "(error:|BUILD)" || true
 	@open $$(find ~/Library/Developer/Xcode/DerivedData/speaktype-*/Build/Products/Debug -name "speaktype.app" -type d | head -1)
 
 # Run the current checkout as a separate dev app identity
@@ -98,24 +101,24 @@ run-dev: stamp-build-info
 # Run all tests
 test: ensure-whisper
 	@echo "Running tests..."
-	xcodebuild test -scheme speaktype -destination 'platform=macOS'
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS'
 
 # Run unit tests only
 test-unit: ensure-whisper
 	@echo "Running unit tests..."
-	xcodebuild test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeTests
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeTests
 
 # Run UI tests only
 test-ui: ensure-whisper
 	@echo "Running UI tests..."
-	xcodebuild test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeUITests
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS' -only-testing:speaktypeUITests
 
 # Run unit tests with code coverage and print a per-file report for the app target
 COVERAGE_RESULT := /tmp/speaktype-coverage.xcresult
 coverage: ensure-whisper
 	@echo "Running unit tests with coverage..."
 	@rm -rf $(COVERAGE_RESULT)
-	xcodebuild test -scheme speaktype -destination 'platform=macOS' \
+	$(XCODEBUILD) test -scheme speaktype -destination 'platform=macOS' \
 		-enableCodeCoverage YES -resultBundlePath $(COVERAGE_RESULT) \
 		-only-testing:speaktypeTests
 	@echo ""
@@ -141,7 +144,7 @@ format:
 # Clean build artifacts
 clean:
 	@echo "Cleaning build artifacts..."
-	xcodebuild clean -scheme speaktype
+	$(XCODEBUILD) clean -scheme speaktype
 	rm -rf build/
 	rm -rf DerivedData/
 
@@ -153,7 +156,7 @@ clean-dev:
 # Archive the application
 archive: ensure-whisper
 	@echo "Archiving SpeakType..."
-	xcodebuild archive -scheme speaktype -archivePath build/speaktype.xcarchive
+	$(XCODEBUILD) archive -scheme speaktype -archivePath build/speaktype.xcarchive
 
 # Package for distribution (ZIP)
 package:
